@@ -1,0 +1,890 @@
+// GameGpuResources.Textures.zan: Texture/mip resolution, 3D mesh/instance buffers, and diagnostics.
+
+using System;
+using System.Collections.Generic;
+using Zan.Gui.Graphics.Gl;
+namespace Zan.Game.Graphics.Gpu;
+
+internal static partial class GameGpuResources {
+    public static string DiagReport() {
+        int ot = ownTex != null ? ownTex.Count : 0;
+        int mc = meshes != null ? meshes.Count : 0;
+        return "ownTex=" + ot.ToString() + " texUp=" + DiagTexCount.ToString() + "(" + (DiagTexBytes / 1048576L).ToString() + "MB) reup=" + DiagTexReuploads.ToString()
+            + " meshes=" + mc.ToString() + " meshUp=" + DiagMeshCount.ToString() + "(" + (DiagMeshBytes / 1048576L).ToString() + "MB)"
+            + " instCalls=" + DiagInstCalls.ToString() + " capMB=" + (DiagInstCapBytes / 1048576L).ToString() + " dataMB=" + (DiagInstDataBytes / 1048576L).ToString();
+    }
+
+    public static int AuxTexMaxDim = 512;
+    public static bool EvictStaticTextures = true;
+
+    private static bool IsEvictable3DKey(string texture) {
+        if (texture == null) { return false; }
+        if (texture.StartsWith("mem:prop_") || texture.StartsWith("mem:rig_") || texture.StartsWith("mem:bl_")) { return true; }
+        if (texture.Contains("cc0/textures/") || texture.Contains("cc0\\textures\\")) { return true; }
+        return false;
+    }
+
+    public static uint ResolveTex(string texture, bool fallbackWhite) {
+        EnsureResInit();
+        if (texture == null || texture.Length == 0) {
+            if (!fallbackWhite) { return 0u; }
+            return WhiteTexLive();
+        }
+        if (ownTex == null) { ownTex = new Dictionary<string, OwnTex3D>(); }
+        OwnTex3D e;
+        if (ownTex.TryGetValue(texture, out e)) {
+            if (e.Evicted && e.Tex != 0u) { return e.Tex; }
+            BitmapView ev = new BitmapView();
+            bool alive = e.Tex != 0u && GlBridge.ReadBitmap(e.BitmapPtr, out ev);
+            if (alive && ev.Serial == e.Serial) { return e.Tex; }
+            DiagTexReuploads = DiagTexReuploads + 1L;
+            if (e.Tex != 0u && GameGpuState.Gl != null) { GlBridge.DeleteOne(GameGpuState.Gl.DeleteTextures, e.Tex); }
+            ownTex.Remove(texture);
+        }
+        nint bmpPtr = (!fallbackWhite && AuxTexMaxDim > 0)
+            ? GlBridge.ImageGetMax(texture, AuxTexMaxDim)
+            : GlBridge.ImageGet(texture);
+        BitmapView view;
+        if (!GlBridge.ReadBitmap(bmpPtr, out view)) {
+            if (!fallbackWhite) { return 0u; }
+            return WhiteTexLive();
+        }
+        uint tex = Upload3DTexture(view, fallbackWhite);
+        if (tex == 0u) {
+            if (!fallbackWhite) { return 0u; }
+            return WhiteTexLive();
+        }
+        OwnTex3D ne = new OwnTex3D(); ne.Tex = tex; ne.BitmapPtr = bmpPtr; ne.Serial = view.Serial;
+        if (EvictStaticTextures && IsEvictable3DKey(texture)) {
+            GlBridge.ImageEvict(texture);
+            ne.Evicted = true;
+            ne.BitmapPtr = 0;
+        }
+        ownTex[texture] = ne;
+        return tex;
+    }
+
+    // 复用 mip 生成双缓冲，避免每张 3D 纹理反复 NativeMemory.Alloc / Free
+    private static nint mipBufA;
+    private static int mipCapA;
+    private static nint mipBufB;
+    private static int mipCapB;
+
+    static nint EnsureMipBufA(int bytes) {
+        if (mipCapA < bytes) {
+            if (mipBufA != 0) { NativeMemory.Free(mipBufA); }
+            mipBufA = NativeMemory.Alloc(bytes);
+            mipCapA = bytes;
+        }
+        return mipBufA;
+    }
+
+    static nint EnsureMipBufB(int bytes) {
+        if (mipCapB < bytes) {
+            if (mipBufB != 0) { NativeMemory.Free(mipBufB); }
+            mipBufB = NativeMemory.Alloc(bytes);
+            mipCapB = bytes;
+        }
+        return mipBufB;
+    }
+
+    // SWAR 双通道并行 2×2 盒式降采样（与逐通道 +2>>2 四舍五入结果逐比特一致）
+    static void DownsampleMip(nint srcPtr, int sw, int sh, int srcStride, nint dstPtr, int nw, int nh) {
+        Span<uint> a = new Span<uint>(srcPtr, srcStride * sh);
+        Span<uint> b = new Span<uint>(dstPtr, nw * nh);
+        if ((sw & 1) == 0 && (sh & 1) == 0) {
+            for (int y = 0; y < nh; y = y + 1) {
+                int r0 = (y * 2) * srcStride;
+                int r1 = r0 + srcStride;
+                int wo = y * nw;
+                for (int x = 0; x < nw; x = x + 1) {
+                    int sx = x * 2;
+                    uint p0 = a[r0 + sx]; uint p1 = a[r0 + sx + 1];
+                    uint p2 = a[r1 + sx]; uint p3 = a[r1 + sx + 1];
+                    uint rb = ((p0 & 0x00FF00FFu) + (p1 & 0x00FF00FFu) + (p2 & 0x00FF00FFu) + (p3 & 0x00FF00FFu) + 0x00020002u) >> 2;
+                    uint ag = (((p0 >> 8) & 0x00FF00FFu) + ((p1 >> 8) & 0x00FF00FFu) + ((p2 >> 8) & 0x00FF00FFu) + ((p3 >> 8) & 0x00FF00FFu) + 0x00020002u) >> 2;
+                    b[wo + x] = ((ag & 0x00FF00FFu) << 8) | (rb & 0x00FF00FFu);
+                }
+            }
+            return;
+        }
+        for (int y = 0; y < nh; y = y + 1) {
+            int y0 = y * 2; int y1 = y0 + 1 < sh ? y0 + 1 : y0;
+            int r0 = y0 * srcStride; int r1 = y1 * srcStride;
+            int wo = y * nw;
+            for (int x = 0; x < nw; x = x + 1) {
+                int x0 = x * 2; int x1 = x0 + 1 < sw ? x0 + 1 : x0;
+                uint p0 = a[r0 + x0]; uint p1 = a[r0 + x1];
+                uint p2 = a[r1 + x0]; uint p3 = a[r1 + x1];
+                uint rb = ((p0 & 0x00FF00FFu) + (p1 & 0x00FF00FFu) + (p2 & 0x00FF00FFu) + (p3 & 0x00FF00FFu) + 0x00020002u) >> 2;
+                uint ag = (((p0 >> 8) & 0x00FF00FFu) + ((p1 >> 8) & 0x00FF00FFu) + ((p2 >> 8) & 0x00FF00FFu) + ((p3 >> 8) & 0x00FF00FFu) + 0x00020002u) >> 2;
+                b[wo + x] = ((ag & 0x00FF00FFu) << 8) | (rb & 0x00FF00FFu);
+            }
+        }
+    }
+
+    // 建一张自有的 3D 纹理：第 0 级按驱动同样的格式上传（桌面 BGRA；ES 读成 RGBA 再交换红蓝），再按画质补 mip。
+    // 移动端 GLES3 对不透明色彩纹理（alpha 全 255）自动压缩为原生 GL_RGB565（显存与贴图带宽减半）。
+    public static bool MobileRgb565Textures = true;
+    private static int rgb565Support = 0; // 0=未测 1=支持 -1=不支持
+    private static nint rgb565Buf;
+    private static int rgb565Cap;
+
+    static nint EnsureRgb565Buf(int bytes) {
+        if (rgb565Cap < bytes) {
+            if (rgb565Buf != 0) { NativeMemory.Free(rgb565Buf); }
+            rgb565Buf = NativeMemory.Alloc(bytes);
+            rgb565Cap = bytes;
+        }
+        return rgb565Buf;
+    }
+
+    static bool IsOpaqueBitmap(nint ptr, int w, int h, int stride) {
+        Span<uint> sp = new Span<uint>(ptr, stride * h);
+        for (int y = 0; y < h; y = y + 1) {
+            int ro = y * stride;
+            for (int x = 0; x < w; x = x + 1) {
+                if ((sp[ro + x] & 0xFF000000u) < 0xFA000000u) { return false; }
+            }
+        }
+        return true;
+    }
+
+    // 把 ARGB8888 紧密打包为 RGB565（与 GlGpuDevice 全局 GL_UNPACK_ALIGNMENT=1 严格对齐）
+    static nint PackRgb565(nint srcPtr, int w, int h, int stride) {
+        int rowBytes = w * 2;
+        nint dst = EnsureRgb565Buf(rowBytes * h);
+        Span<uint> sp = new Span<uint>(srcPtr, stride * h);
+        Span<byte> db = new Span<byte>(dst, rowBytes * h);
+        for (int y = 0; y < h; y = y + 1) {
+            int ro = y * stride;
+            int wo = y * rowBytes;
+            for (int x = 0; x < w; x = x + 1) {
+                uint p = sp[ro + x];
+                uint r = (p >> 16) & 255u;
+                uint g = (p >> 8) & 255u;
+                uint b = p & 255u;
+                uint v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+                int o = wo + x * 2;
+                db[o] = (byte)(v & 255u);
+                db[o + 1] = (byte)((v >> 8) & 255u);
+            }
+        }
+        return dst;
+    }
+
+    static uint Upload3DTexture(BitmapView view, bool allowRgb565) {
+        GlApi gl = GameGpuState.Gl;
+        if (gl == null || view.Pixels == 0 || view.Width <= 0 || view.Height <= 0) { return 0u; }
+        uint tex = GlBridge.GenOne(gl.GenTextures);
+        if (tex == 0u) { return 0u; }
+        bool gles = GlBridge.IsGlesVersion(gl);
+        int w = view.Width; int h = view.Height;
+        bool use565 = gles && allowRgb565 && MobileRgb565Textures && rgb565Support >= 0 && w >= 4 && h >= 4
+            && IsOpaqueBitmap(view.Pixels, w, h, view.Stride);
+        gl.ActiveTexture(GlBridge.TEXTURE0);
+        gl.BindTexture(GlBridge.TEXTURE_2D, tex);
+        GameGpuState.CurTex[0] = tex;
+        if (use565) {
+            if (rgb565Support == 0) { while (gl.GetError() != 0u) { } }
+            nint p565 = PackRgb565(view.Pixels, w, h, view.Stride);
+            gl.TexImage2D(GlBridge.TEXTURE_2D, 0, (int)RGB565, w, h, 0, RGB, UNSIGNED_SHORT_5_6_5, p565);
+            if (rgb565Support == 0) {
+                if (gl.GetError() == 0u) { rgb565Support = 1; }
+                else { rgb565Support = -1; use565 = false; while (gl.GetError() != 0u) { } }
+            }
+        }
+        if (!use565) {
+            uint fmt = gles ? GlBridge.RGBA : BGRA;
+            nint uploadPtr = view.Pixels;
+            if (view.Stride != w) {
+                uploadPtr = EnsureMipBufA((int)((long)w * (long)h * 4L));
+                Span<uint> d = new Span<uint>(uploadPtr, w * h);
+                Span<uint> sp = new Span<uint>(view.Pixels, view.Stride * h);
+                for (int y = 0; y < h; y = y + 1) { int ro = y * view.Stride; int wo = y * w; for (int x = 0; x < w; x = x + 1) { d[wo + x] = sp[ro + x]; } }
+            }
+            if (gles) {
+                gl.TexParameteri(GlBridge.TEXTURE_2D, SWIZZLE_R, (int)SW_BLUE);
+                gl.TexParameteri(GlBridge.TEXTURE_2D, SWIZZLE_B, (int)SW_RED);
+            }
+            gl.TexImage2D(GlBridge.TEXTURE_2D, 0, (int)GlBridge.RGBA8, w, h, 0, fmt, GlBridge.UNSIGNED_BYTE, uploadPtr);
+        }
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MIN_FILTER, (int)GlBridge.LINEAR);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MAG_FILTER, (int)GlBridge.LINEAR);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_S, Texture3DQuality > 0 ? (int)REPEAT : (int)CLAMP_EDGE);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_T, Texture3DQuality > 0 ? (int)REPEAT : (int)CLAMP_EDGE);
+        Prepare3DTextureInternal(tex, view, use565);
+        // Rebind the completed mip chain for sampling on GLES.
+        if (gles) { BindTexUnit(gl, 0, 0u); }
+        DiagTexCount = DiagTexCount + 1L;
+        long bpp = use565 ? 2L : 4L;
+        DiagTexBytes = DiagTexBytes + (long)w * (long)h * bpp * 4L / 3L;
+        return tex;
+    }
+
+    // 2D 缓存里的白纹理不会自己失效（每次经驱动取活的名字）
+    public static void ResetOwnTextures() { DropOwnTextures(true); }
+
+    // ---- 3D 材质纹理：REPEAT 平铺 + CPU 生成 mip 链 + 三线性 + 各向异性 ----
+    // GUI 驱动按 2D 贴图规则建纹理（CLAMP、无 mip）。3D 世界材质需要平铺与远处不闪烁：
+    // 直接从源位图降采样生成第 1 级，后续各级复用双缓冲乒乓生成，零整图冗余拷贝。
+    // 每个 (纹理, 位图序号) 只处理一次；关闭：Texture3DQuality = 0。
+    public static int Texture3DQuality = 2;     // 0 不处理 1 仅 REPEAT 2 REPEAT + mip + 各向异性
+    public static int MaxAnisotropy = 8;
+    private static Dictionary<uint, ulong> prepared3D;
+
+    public static void Prepare3DTexture(uint tex, BitmapView view) {
+        Prepare3DTextureInternal(tex, view, false);
+    }
+
+    static void Prepare3DTextureInternal(uint tex, BitmapView view, bool use565) {
+        if (Texture3DQuality <= 0 || view.Pixels == 0 || view.Width <= 0 || view.Height <= 0) { return; }
+        if (prepared3D == null) { prepared3D = new Dictionary<uint, ulong>(); }
+        ulong prevSer;
+        if (prepared3D.TryGetValue(tex, out prevSer) && prevSer == view.Serial) { return; }
+        prepared3D[tex] = view.Serial;
+        GlApi gl = GameGpuState.Gl;
+        if (gl == null) { return; }
+        gl.ActiveTexture(GlBridge.TEXTURE0);
+        gl.BindTexture(GlBridge.TEXTURE_2D, tex);
+        GameGpuState.CurTex[0] = tex;
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_S, (int)REPEAT);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_T, (int)REPEAT);
+        if (Texture3DQuality < 2 || view.Width < 4 || view.Height < 4) { return; }
+        bool gles = GlBridge.IsGlesVersion(gl);
+        uint fmt = gles ? GlBridge.RGBA : BGRA;
+        int w = view.Width; int h = view.Height;
+        int nw = w > 1 ? w / 2 : 1; int nh = h > 1 ? h / 2 : 1;
+        nint cur = EnsureMipBufA(nw * nh * 4);
+        DownsampleMip(view.Pixels, w, h, view.Stride, cur, nw, nh);
+        int level = 1;
+        if (use565) {
+            gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)RGB565, nw, nh, 0, RGB, UNSIGNED_SHORT_5_6_5, PackRgb565(cur, nw, nh, nw));
+        } else {
+            gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)GlBridge.RGBA8, nw, nh, 0, fmt, GlBridge.UNSIGNED_BYTE, cur);
+        }
+        w = nw; h = nh;
+        bool useB = true;
+        while (w > 1 || h > 1) {
+            nw = w > 1 ? w / 2 : 1; nh = h > 1 ? h / 2 : 1;
+            nint dst = useB ? EnsureMipBufB(nw * nh * 4) : EnsureMipBufA(nw * nh * 4);
+            DownsampleMip(cur, w, h, w, dst, nw, nh);
+            level = level + 1;
+            if (use565) {
+                gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)RGB565, nw, nh, 0, RGB, UNSIGNED_SHORT_5_6_5, PackRgb565(dst, nw, nh, nw));
+            } else {
+                gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)GlBridge.RGBA8, nw, nh, 0, fmt, GlBridge.UNSIGNED_BYTE, dst);
+            }
+            cur = dst; w = nw; h = nh;
+            useB = !useB;
+        }
+        gl.TexParameteri(GlBridge.TEXTURE_2D, TEXTURE_MAX_LEVEL, level);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MIN_FILTER, gles ? (int)LINEAR_MIPMAP_NEAREST : (int)LINEAR_MIPMAP_LINEAR);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MAG_FILTER, (int)GlBridge.LINEAR);
+        if (!gles && MaxAnisotropy > 1 && anisoSupport >= 0) {
+            if (anisoSupport == 0) {
+                while (gl.GetError() != 0u) { }
+                gl.TexParameteri(GlBridge.TEXTURE_2D, TEXTURE_MAX_ANISOTROPY, MaxAnisotropy);
+                anisoSupport = gl.GetError() == 0u ? 1 : -1;
+                while (gl.GetError() != 0u) { }
+            } else {
+                gl.TexParameteri(GlBridge.TEXTURE_2D, TEXTURE_MAX_ANISOTROPY, MaxAnisotropy);
+            }
+        }
+    }
+    private const uint REPEAT = 0x2901u;
+    private const uint CLAMP_EDGE = 0x812Fu;
+    private const uint SWIZZLE_R = 0x8E42u; private const uint SWIZZLE_B = 0x8E44u;
+    private const uint SW_RED = 0x1903u; private const uint SW_BLUE = 0x1905u;
+    private const uint BGRA = 0x80E1u;
+    private const uint RGB = 0x1907u;
+    private const uint RGB565 = 0x8D62u;
+    private const uint UNSIGNED_SHORT_5_6_5 = 0x8363u;
+    private const uint LINEAR_MIPMAP_NEAREST = 0x2701u;
+    private const uint LINEAR_MIPMAP_LINEAR = 0x2703u;
+    private const uint TEXTURE_MAX_LEVEL = 0x813Du;
+    private const uint TEXTURE_MAX_ANISOTROPY = 0x84FEu;
+    private static int anisoSupport = 0;
+
+    public static void BindVao(GlApi gl, uint vao) {
+        if (GameGpuState.CurVao == vao) { return; }
+        gl.BindVertexArray(vao);
+        GameGpuState.CurVao = vao;
+    }
+
+    public static void BindTexUnit(GlApi gl, int unit, uint tex) {
+        if (GameGpuState.CurTex[unit] == tex) { return; }
+        GameGpuFrameStats.TextureBinds = GameGpuFrameStats.TextureBinds + 1;
+        gl.ActiveTexture(GlBridge.TEXTURE0 + (uint)unit);
+        gl.BindTexture(GlBridge.TEXTURE_2D, tex);
+        GameGpuState.CurTex[unit] = tex;
+    }
+
+    public static void UseLitInstances(GlApi gl, GpuProgram prog, bool colored) {
+        UseProgram(gl, prog);
+        if (prog.VertexColorEnabled != colored) {
+            gl.Uniform1i(prog.UVertexColor, colored ? 1 : 0);
+            prog.VertexColorEnabled = colored;
+        }
+    }
+
+    public static void UseProgram(GlApi gl, GpuProgram prog) {
+        if (GameGpuState.CurProg != prog.Program) {
+            GameGpuFrameStats.ProgramSwitches = GameGpuFrameStats.ProgramSwitches + 1;
+            gl.UseProgram(prog.Program);
+            GameGpuState.CurProg = prog.Program;
+        }
+        if (!prog.TexUnitsBound) {
+            if (prog.UBones >= 0 && UsesBonePalette(gl)) { gl.Uniform1i(prog.UBones, (int)BoneTextureUnit); }
+            if (prog.UTex >= 0) { gl.Uniform1i(prog.UTex, 0); }
+            if (prog.UShadowMap >= 0) { gl.Uniform1i(prog.UShadowMap, 1); }
+            if (prog.UNormalMap >= 0) { gl.Uniform1i(prog.UNormalMap, 2); }
+            if (prog.UOrmMap >= 0) { gl.Uniform1i(prog.UOrmMap, 3); }
+            if (prog.UEmissiveMap >= 0) { gl.Uniform1i(prog.UEmissiveMap, 4); }
+            if (prog.USkyOccMap >= 0) { gl.Uniform1i(prog.USkyOccMap, 5); }
+            if (prog.UPointLightTex >= 0) { gl.Uniform1i(prog.UPointLightTex, (int)PointLightTextureUnit); }
+            if (prog.UTileLightTex >= 0) { gl.Uniform1i(prog.UTileLightTex, (int)TileLightTextureUnit); }
+            if (prog.UIblMap >= 0) { gl.Uniform1i(prog.UIblMap, (int)IblTextureUnit); }
+            prog.TexUnitsBound = true;
+        }
+    }
+
+    public static GpuMesh FindMesh(int id, ulong epoch) {
+        EnsureResInit();
+        if (id <= 0) { return null; }
+        GpuMesh m = null;
+        if (meshMap.TryGetValue(id, out m) && m != null && m.Epoch == epoch) {
+            return m;
+        }
+        return null;
+    }
+
+    public static int CreateMeshEx(int surfaceId, nint verts, int count, nint indices, int indexCount, int flags) {
+        EnsureResInit();
+        bool skinned = (flags & 2) != 0;
+        bool colored = !skinned && (flags & 1) != 0;
+        int vertexFloats = skinned ? 16 : (colored ? 12 : 8);
+        if (verts == 0 || indices == 0 || count <= 0 || count > VertexCap || indexCount <= 0) {
+            return 0;
+        }
+        if (meshes.Count >= MeshMaxCap) { return 0; }
+        Span<ushort> idxSpan = new Span<ushort>(indices, indexCount);
+        for (int i = 0; i < indexCount; i = i + 1) {
+            if ((int)idxSpan[i] >= count) { return 0; }
+        }
+
+        GpuFrameInfo frame;
+        bool ownsGpu = false;
+        if (GameGpuState.FrameSurface == surfaceId) {
+            frame = GameGpuState.FrameGpu;
+        } else {
+            if (!GlBridge.GpuBegin(surfaceId, out frame)) { return 0; }
+            ownsGpu = true;
+        }
+        int result = 0;
+        // All VAOs use fixed locations. Compile the actual material only on first draw.
+        if (Prepare(frame)) {
+            GlApi gl = GameGpuState.Gl;
+            GpuMesh m = new GpuMesh();
+            m.Vao = GlBridge.GenOne(gl.GenVertexArrays);
+            if (m.Vao != 0u) {
+                gl.BindVertexArray(m.Vao);
+                m.Vbo = GlBridge.GenOne(gl.GenBuffers);
+                m.Ebo = GlBridge.GenOne(gl.GenBuffers);
+                if (m.Vbo != 0u && m.Ebo != 0u) {
+                    gl.BindBuffer(GlBridge.ARRAY_BUFFER, m.Vbo);
+                    gl.BufferData(GlBridge.ARRAY_BUFFER, (nint)(count * vertexFloats * 4), verts, GlBridge.STATIC_DRAW);
+                    gl.BindBuffer(GlBridge.ELEMENT_ARRAY_BUFFER, m.Ebo);
+                    gl.BufferData(GlBridge.ELEMENT_ARRAY_BUFFER, (nint)(indexCount * 2), indices, GlBridge.STATIC_DRAW);
+                    int stride = vertexFloats * 4;
+                    gl.EnableVertexAttribArray((uint)LocPos);
+                    gl.VertexAttribPointer((uint)LocPos, 3, GlBridge.FLOAT, 0, stride, 0);
+                    gl.EnableVertexAttribArray((uint)LocNormal);
+                    gl.VertexAttribPointer((uint)LocNormal, 3, GlBridge.FLOAT, 0, stride, 12);
+                    gl.EnableVertexAttribArray((uint)LocUv);
+                    gl.VertexAttribPointer((uint)LocUv, 2, GlBridge.FLOAT, 0, stride, 24);
+                    if (colored) {
+                        gl.EnableVertexAttribArray((uint)LocColor);
+                        gl.VertexAttribPointer((uint)LocColor, 4, GlBridge.FLOAT, 0, stride, 32);
+                    } else if (skinned) {
+                        gl.EnableVertexAttribArray((uint)LocJoints);
+                        gl.VertexAttribPointer((uint)LocJoints, 4, GlBridge.FLOAT, 0, stride, 32);
+                        gl.EnableVertexAttribArray((uint)LocWeights);
+                        gl.VertexAttribPointer((uint)LocWeights, 4, GlBridge.FLOAT, 0, stride, 48);
+                    }
+                    if (gl.GetError() == 0u) {
+                        m.IndexCount = indexCount;
+                        m.Colored = colored;
+                        m.Skinned = skinned;
+                        m.Epoch = frame.Epoch;
+                        m.Id = nextMeshId;
+                        nextMeshId = nextMeshId + 1;
+                        meshes.Add(m);
+                        meshMap[m.Id] = m;
+                        DiagMeshCount = DiagMeshCount + 1L;
+                        DiagMeshBytes = DiagMeshBytes + (long)count * (long)vertexFloats * 4L + (long)indexCount * 2L;
+                        result = m.Id;
+                    } else {
+                        DropMesh(m);
+                    }
+                } else {
+                    DropMesh(m);
+                }
+                gl.BindVertexArray(0u);
+                GameGpuState.CurVao = 0u;
+            }
+        }
+        if (ownsGpu) {
+            GlBridge.GpuEndResources(surfaceId);
+            GameGpuState.InvalidateGlCache();
+        }
+        return result;
+    }
+
+    public static void DeleteMesh(int surfaceId, int id) {
+        if (id <= 0) { return; }
+        EnsureResInit();
+        GpuMesh m;
+        if (!meshMap.TryGetValue(id, out m) || m == null) { return; }
+        GpuFrameInfo frame;
+        bool ownsGpu = false;
+        if (GameGpuState.FrameSurface == surfaceId) {
+            frame = GameGpuState.FrameGpu;
+        } else if (GlBridge.GpuBegin(surfaceId, out frame)) {
+            ownsGpu = true;
+        }
+        if (ownsGpu) { PrepareFast(frame); }
+        DropMesh(m);
+        meshMap.Remove(id);
+        meshes.Remove(m);
+        if (ownsGpu) {
+            GlBridge.GpuEndResources(surfaceId);
+            GameGpuState.InvalidateGlCache();
+        }
+    }
+
+    public const int InstanceRingCapDesktop = 65536;
+    public const int InstanceRingCapGles = 16384;
+    public static int InstanceRingCursor;
+
+    private static int ActiveInstanceCap(GlApi gl) {
+        return GlBridge.IsGlesVersion(gl) ? InstanceRingCapGles : InstanceRingCapDesktop;
+    }
+
+    public static bool EnsureInstanceVbo(GlApi gl) {
+        uint vbo = instanceRingVbos[instanceRingSlot];
+        if (vbo != 0u) {
+            InstanceVbo = vbo;
+            return true;
+        }
+        vbo = GlBridge.GenOne(gl.GenBuffers);
+        if (vbo == 0u) { return false; }
+        int cap = ActiveInstanceCap(gl);
+        nint ringBytes = (nint)((long)cap * (long)(GameGpuState.InstanceFloats * 4));
+        gl.BindBuffer(GlBridge.ARRAY_BUFFER, vbo);
+        gl.BufferData(GlBridge.ARRAY_BUFFER, ringBytes, 0, GlBridge.STREAM_DRAW);
+        gl.BindBuffer(GlBridge.ARRAY_BUFFER, 0u);
+        instanceRingVbos[instanceRingSlot] = vbo;
+        instanceRingCaps[instanceRingSlot] = cap;
+        InstanceVbo = vbo;
+        InstanceRingCursor = 0;
+        instanceSlotNeedsOrphan = false;
+        return true;
+    }
+
+    // GLES 轮换四个槽，避免移动驱动复用同一 VBO 时的隐式同步。
+    // 桌面 GL 直接孤立当前存储，避免首次切换动态场景时连续分配三个 5 MiB VBO。
+    public static void AdvanceInstanceRing(GlApi gl) {
+        if (InstanceRingCursor <= 0) { return; }
+        if (GlBridge.IsGlesVersion(gl)) {
+            instanceRingSlot = (instanceRingSlot + 1) & (InstanceRingSlots - 1);
+        }
+        InstanceRingCursor = 0;
+        InstanceVbo = instanceRingVbos[instanceRingSlot];
+        instanceSlotNeedsOrphan = InstanceVbo != 0u;
+    }
+
+    // 只缓存当前槽中追加过的区间。换槽时旧快照立即失效，VAO 仍按 VBO + offset 判定。
+    private const int SnapshotSlots = 4;
+    private static InstanceSnapshot[] instanceSnapshots;
+    private static int snapshotNext;
+    private static int snapshotLast;
+    private static int newSources;
+    private static int skipNew;
+
+    // Renderer3D 会用同一段临时内存依次填入不同网格。先找内容完全相同的区间，
+    // 只有同地址、同网格的快照才能做局部更新，避免相邻批次互相改写。
+    private static InstanceSnapshot FindSnapshot(int meshId, nint src, int count, out bool same) {
+        same = false;
+        if (instanceSnapshots == null) { instanceSnapshots = new InstanceSnapshot[SnapshotSlots]; }
+        int candidate = -1;
+        bool shared = false;
+        // 优先比较本网格。相邻网格即使只有末尾不同，也不用先扫一遍错误的候选区间。
+        for (int i = 0; i < SnapshotSlots; i = i + 1) {
+            int slot = (snapshotLast + i) % SnapshotSlots;
+            InstanceSnapshot entry = instanceSnapshots[slot];
+            if (entry == null || entry.Source != src) { continue; }
+            if (entry.MeshId != meshId) {
+                if (entry.Count >= count) { shared = true; }
+                continue;
+            }
+            candidate = slot;
+            if (entry.Count >= count && entry.Matches(src, count)) {
+                snapshotLast = slot;
+                same = true;
+                return entry;
+            }
+        }
+        if (shared) {
+            for (int i = 0; i < SnapshotSlots; i = i + 1) {
+                InstanceSnapshot entry = instanceSnapshots[i];
+                if (entry == null || entry.Source != src || entry.MeshId == meshId || entry.Count < count) { continue; }
+                if (entry.Matches(src, count)) {
+                    snapshotLast = i;
+                    same = true;
+                    return entry;
+                }
+            }
+        }
+        if (candidate >= 0) {
+            snapshotLast = candidate;
+            return instanceSnapshots[candidate];
+        }
+        // 大量一次性来源只暂停接纳新快照，已有区间仍可复用。
+        if (skipNew > 0) {
+            skipNew = skipNew - 1;
+            return null;
+        }
+        newSources = newSources + 1;
+        if (newSources > SnapshotSlots) {
+            newSources = SnapshotSlots - 1;
+            skipNew = 16;
+            return null;
+        }
+        int slot = snapshotNext;
+        snapshotNext = (slot + 1) % SnapshotSlots;
+        snapshotLast = slot;
+        if (instanceSnapshots[slot] == null) { instanceSnapshots[slot] = new InstanceSnapshot(); }
+        InstanceSnapshot next = instanceSnapshots[slot];
+        next.Source = src;
+        next.MeshId = meshId;
+        next.Count = 0;
+        next.Misses = 0;
+        next.Skip = 0;
+        return next;
+    }
+
+    private static void InvalidateSnapshots() {
+        if (instanceSnapshots == null) { return; }
+        for (int i = 0; i < SnapshotSlots; i = i + 1) {
+            InstanceSnapshot entry = instanceSnapshots[i];
+            if (entry != null) { entry.Count = 0; }
+        }
+    }
+
+    private static void RecordInstanceUpload(int bytes) {
+        DiagInstCalls = DiagInstCalls + 1L;
+        DiagInstDataBytes = DiagInstDataBytes + (long)bytes;
+        GameGpuFrameStats.InstanceUploads = GameGpuFrameStats.InstanceUploads + 1;
+        GameGpuFrameStats.InstanceUploadBytes = GameGpuFrameStats.InstanceUploadBytes + (long)bytes;
+    }
+
+    public static nint UploadInstances(GlApi gl, int meshId, nint instances, int count) {
+        if (gl == null || count <= 0 || instances == 0 || count > GameGpuState.InstanceCap) { return -1; }
+        int stride = GameGpuState.InstanceFloats * 4;
+        int uploadBytes = count * stride;
+        InstanceSnapshot entry = null;
+        if (count >= 32) {
+            bool same = false;
+            entry = FindSnapshot(meshId, instances, count, out same);
+            if (entry != null && entry.Count >= count && InstanceRingCursor > 0) {
+                int changed = same ? 0 : entry.Update(gl, InstanceVbo, instances, count);
+                if (changed >= 0) {
+                    entry.Misses = 0;
+                    newSources = 0;
+                    skipNew = 0;
+                    if (changed == 0) { GameGpuFrameStats.InstanceReuses = GameGpuFrameStats.InstanceReuses + 1; }
+                    else { RecordInstanceUpload(changed); }
+                    return entry.Offset;
+                }
+            }
+        }
+        // 两档槽容量均至少容纳一次 InstanceCap 提交。
+        if (InstanceRingCursor + count > instanceRingCaps[instanceRingSlot]) { AdvanceInstanceRing(gl); }
+        if (!EnsureInstanceVbo(gl)) { return -1; }
+        gl.BindBuffer(GlBridge.ARRAY_BUFFER, InstanceVbo);
+        if (instanceSlotNeedsOrphan) {
+            nint ringBytes = (nint)(instanceRingCaps[instanceRingSlot] * stride);
+            DiagInstCapBytes = DiagInstCapBytes + (long)ringBytes;
+            gl.BufferData(GlBridge.ARRAY_BUFFER, ringBytes, 0, GlBridge.STREAM_DRAW);
+            instanceSlotNeedsOrphan = false;
+        }
+        if (InstanceRingCursor == 0) { InvalidateSnapshots(); }
+        nint offsetBytes = (nint)(InstanceRingCursor * stride);
+        bool mapped = false;
+        if (GuiGlBindings.HasMapBufferRange) {
+            // 非同步映射只写新追加的区间，不能用于原地更新已提交的实例。
+            nint dst = GuiGlBindings.MapBufferRange(
+                GlBridge.ARRAY_BUFFER, offsetBytes, (nint)uploadBytes,
+                GuiGlBindings.GlMapWriteBit | GuiGlBindings.GlMapUnsynchronizedBit);
+            if (dst != (nint)0) {
+                NativeMemory.Copy(dst, instances, uploadBytes);
+                mapped = GuiGlBindings.UnmapBuffer(GlBridge.ARRAY_BUFFER);
+                if (!mapped) { InvalidateSnapshots(); }
+            }
+        }
+        if (!mapped) {
+            if (gl.BufferSubData == null) { return -1; }
+            gl.BufferSubData(GlBridge.ARRAY_BUFFER, offsetBytes, (nint)uploadBytes, instances);
+        }
+        RecordInstanceUpload(uploadBytes);
+        InstanceRingCursor = InstanceRingCursor + count;
+        if (entry != null) {
+            // 整批变化时只让该来源退避，其他网格的复用不会取消这段退避。
+            if (entry.Skip > 0) {
+                entry.Skip = entry.Skip - 1;
+            } else if (entry.Misses >= SnapshotSlots) {
+                entry.Count = 0;
+                entry.Misses = SnapshotSlots - 1;
+                entry.Skip = 16;
+            } else {
+                entry.Misses = entry.Misses + 1;
+                entry.Store(instances, count, offsetBytes);
+            }
+        }
+        return offsetBytes;
+    }
+
+    public static bool MeshInstReady(GpuMesh mesh, GlApi gl, nint offsetBytes) {
+        // UploadInstances 已选定对应 VBO，失败时不沿用上一次绑定。
+        if (offsetBytes < 0 || InstanceVbo == 0u) { return false; }
+        if (mesh.InstReady && mesh.LastInstVbo == InstanceVbo && mesh.LastInstOffset == offsetBytes) { return true; }
+        BindVao(gl, mesh.Vao);
+        gl.BindBuffer(GlBridge.ARRAY_BUFFER, InstanceVbo);
+        int stride = GameGpuState.InstanceFloats * 4;
+        for (int i = 0; i < 4; i = i + 1) {
+            uint loc = (uint)(LocIMvp + i);
+            if (!mesh.InstReady) {
+                gl.EnableVertexAttribArray(loc);
+                gl.VertexAttribDivisor(loc, 1u);
+            }
+            gl.VertexAttribPointer(loc, 4, GlBridge.FLOAT, 0, stride, offsetBytes + (nint)(i * 16));
+        }
+        if (!mesh.InstReady) {
+            gl.EnableVertexAttribArray((uint)LocITint);
+            gl.VertexAttribDivisor((uint)LocITint, 1u);
+        }
+        gl.VertexAttribPointer((uint)LocITint, 4, GlBridge.FLOAT, 0, stride, offsetBytes + 64);
+        gl.BindBuffer(GlBridge.ARRAY_BUFFER, 0u);
+        mesh.InstReady = true;
+        mesh.LastInstVbo = InstanceVbo;
+        mesh.LastInstOffset = offsetBytes;
+        return true;
+    }
+
+    public static bool DepthReady(int surfaceId, GpuFrameInfo frame) {
+        EnsureResInit();
+        GpuDepth depth = (GameGpuState.ScaledActive && frame.Framebuffer == GameGpuState.ScaledFbo)
+            ? scaledDepth
+            : SurfaceDepth(surfaceId);
+        GlApi gl = GameGpuState.Gl;
+        if (depth.Renderbuffer != 0u && (depth.Width != frame.Width || depth.Height != frame.Height)) {
+            DropDepth(depth);
+        }
+        if (depth.Renderbuffer == 0u) {
+            depth.Renderbuffer = GlBridge.GenOne(gl.GenRenderbuffers);
+            if (depth.Renderbuffer == 0u) { return false; }
+            gl.BindRenderbuffer(GlBridge.RENDERBUFFER, depth.Renderbuffer);
+            gl.RenderbufferStorage(GlBridge.RENDERBUFFER, GlBridge.DEPTH_COMPONENT24, frame.Width, frame.Height);
+            if (gl.GetError() != 0u) {
+                gl.RenderbufferStorage(GlBridge.RENDERBUFFER, GlBridge.DEPTH_COMPONENT16, frame.Width, frame.Height);
+            }
+            depth.Width = frame.Width;
+            depth.Height = frame.Height;
+            depth.AttachedFbo = 0u;
+        }
+        if (depth.AttachedFbo != frame.Framebuffer) {
+            gl.FramebufferRenderbuffer(GlBridge.FRAMEBUFFER, GlBridge.DEPTH_ATTACHMENT, GlBridge.RENDERBUFFER, depth.Renderbuffer);
+            if (gl.CheckFramebufferStatus(GlBridge.FRAMEBUFFER) != GlBridge.FRAMEBUFFER_COMPLETE || gl.GetError() != 0u) {
+                DropDepth(depth);
+                return false;
+            }
+            depth.AttachedFbo = frame.Framebuffer;
+        }
+        return true;
+    }
+
+    public static bool ShadowFboReady(GlApi gl, int mapSize) {
+        return ShadowFboReadySize(gl, mapSize, mapSize, mapSize);
+    }
+
+    public static bool ShadowFboReadySize(GlApi gl, int texW, int texH, int cellSize) {
+        if (GameGpuState.ShadowFbo != 0u && GameGpuState.ShadowWidth == texW && GameGpuState.ShadowHeight == texH) { return true; }
+        DropShadow();
+        GameGpuState.ShadowTex = GlBridge.GenOne(gl.GenTextures);
+        if (GameGpuState.ShadowTex == 0u) { return false; }
+        gl.BindTexture(GlBridge.TEXTURE_2D, GameGpuState.ShadowTex);
+        gl.TexImage2D(GlBridge.TEXTURE_2D, 0, (int)GlBridge.DEPTH_COMPONENT24, texW, texH, 0, GlBridge.DEPTH_COMPONENT, GlBridge.UNSIGNED_INT, 0);
+        if (gl.GetError() != 0u) {
+            gl.TexImage2D(GlBridge.TEXTURE_2D, 0, (int)GlBridge.DEPTH_COMPONENT16, texW, texH, 0, GlBridge.DEPTH_COMPONENT, GlBridge.UNSIGNED_SHORT, 0);
+        }
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MIN_FILTER, (int)GlBridge.NEAREST);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MAG_FILTER, (int)GlBridge.NEAREST);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_S, (int)GlBridge.CLAMP_TO_EDGE);
+        gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_T, (int)GlBridge.CLAMP_TO_EDGE);
+        GameGpuState.ShadowFbo = GlBridge.GenOne(gl.GenFramebuffers);
+        if (GameGpuState.ShadowFbo == 0u) { DropShadow(); return false; }
+        gl.BindFramebuffer(GlBridge.FRAMEBUFFER, GameGpuState.ShadowFbo);
+        gl.FramebufferTexture2D(GlBridge.FRAMEBUFFER, GlBridge.DEPTH_ATTACHMENT, GlBridge.TEXTURE_2D, GameGpuState.ShadowTex, 0);
+        if (gl.CheckFramebufferStatus(GlBridge.FRAMEBUFFER) != GlBridge.FRAMEBUFFER_COMPLETE || gl.GetError() != 0u) {
+            DropShadow();
+            return false;
+        }
+        GameGpuState.ShadowSize = cellSize;
+        GameGpuState.ShadowWidth = texW;
+        GameGpuState.ShadowHeight = texH;
+        return true;
+    }
+
+    public static bool PostTargetReady(GpuFrameInfo frame) {
+        return PostTargetReadySize(frame.Width, frame.Height);
+    }
+
+    public static bool PostTargetReadySize(int w, int h) {
+        GlApi gl = GameGpuState.Gl;
+        if (!gl.HasBlitFramebuffer || w <= 0 || h <= 0) { return false; }
+        if (PostFbo != 0u && (PostW != w || PostH != h)) {
+            GlBridge.DeleteOne(gl.DeleteFramebuffers, PostFbo);
+            GlBridge.DeleteOne(gl.DeleteTextures, PostTex);
+            PostFbo = 0u; PostTex = 0u; PostW = 0; PostH = 0;
+        }
+        if (PostFbo == 0u) {
+            PostTex = GlBridge.GenOne(gl.GenTextures);
+            if (PostTex == 0u) { return false; }
+            gl.BindTexture(GlBridge.TEXTURE_2D, PostTex);
+            gl.TexImage2D(GlBridge.TEXTURE_2D, 0, (int)GlBridge.RGBA8, w, h, 0, GlBridge.RGBA, GlBridge.UNSIGNED_BYTE, 0);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MIN_FILTER, (int)GlBridge.LINEAR);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MAG_FILTER, (int)GlBridge.LINEAR);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_S, (int)GlBridge.CLAMP_TO_EDGE);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_T, (int)GlBridge.CLAMP_TO_EDGE);
+            PostFbo = GlBridge.GenOne(gl.GenFramebuffers);
+            if (PostFbo == 0u) { GlBridge.DeleteOne(gl.DeleteTextures, PostTex); PostTex = 0u; return false; }
+            gl.BindFramebuffer(GlBridge.FRAMEBUFFER, PostFbo);
+            gl.FramebufferTexture2D(GlBridge.FRAMEBUFFER, GlBridge.COLOR_ATTACHMENT0, GlBridge.TEXTURE_2D, PostTex, 0);
+            if (gl.CheckFramebufferStatus(GlBridge.FRAMEBUFFER) != GlBridge.FRAMEBUFFER_COMPLETE || gl.GetError() != 0u) {
+                GlBridge.DeleteOne(gl.DeleteFramebuffers, PostFbo);
+                GlBridge.DeleteOne(gl.DeleteTextures, PostTex);
+                PostFbo = 0u; PostTex = 0u;
+                return false;
+            }
+            PostW = w;
+            PostH = h;
+        }
+        if (PostVao == 0u) {
+            PostVao = GlBridge.GenOne(gl.GenVertexArrays);
+            if (PostVao == 0u) { return false; }
+        }
+        return true;
+    }
+
+    public static bool ScaledTargetReady(int w, int h) {
+        EnsureResInit();
+        GlApi gl = GameGpuState.Gl;
+        if (gl == null || w <= 0 || h <= 0) { return false; }
+        if (GameGpuState.ScaledFbo != 0u && (GameGpuState.ScaledW != w || GameGpuState.ScaledH != h)) {
+            GlBridge.DeleteOne(gl.DeleteFramebuffers, GameGpuState.ScaledFbo);
+            GlBridge.DeleteOne(gl.DeleteTextures, GameGpuState.ScaledTex);
+            GameGpuState.ScaledFbo = 0u;
+            GameGpuState.ScaledTex = 0u;
+            GameGpuState.ScaledW = 0;
+            GameGpuState.ScaledH = 0;
+        }
+        if (GameGpuState.ScaledFbo == 0u) {
+            GameGpuState.ScaledTex = GlBridge.GenOne(gl.GenTextures);
+            if (GameGpuState.ScaledTex == 0u) { return false; }
+            gl.BindTexture(GlBridge.TEXTURE_2D, GameGpuState.ScaledTex);
+            gl.TexImage2D(GlBridge.TEXTURE_2D, 0, (int)GlBridge.RGBA8, w, h, 0, GlBridge.RGBA, GlBridge.UNSIGNED_BYTE, 0);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MIN_FILTER, (int)GlBridge.LINEAR);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_MAG_FILTER, (int)GlBridge.LINEAR);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_S, (int)GlBridge.CLAMP_TO_EDGE);
+            gl.TexParameteri(GlBridge.TEXTURE_2D, GlBridge.TEXTURE_WRAP_T, (int)GlBridge.CLAMP_TO_EDGE);
+            GameGpuState.ScaledFbo = GlBridge.GenOne(gl.GenFramebuffers);
+            if (GameGpuState.ScaledFbo == 0u) {
+                GlBridge.DeleteOne(gl.DeleteTextures, GameGpuState.ScaledTex);
+                GameGpuState.ScaledTex = 0u;
+                return false;
+            }
+            gl.BindFramebuffer(GlBridge.FRAMEBUFFER, GameGpuState.ScaledFbo);
+            gl.FramebufferTexture2D(GlBridge.FRAMEBUFFER, GlBridge.COLOR_ATTACHMENT0, GlBridge.TEXTURE_2D, GameGpuState.ScaledTex, 0);
+            if (gl.CheckFramebufferStatus(GlBridge.FRAMEBUFFER) != GlBridge.FRAMEBUFFER_COMPLETE || gl.GetError() != 0u) {
+                DropScaled();
+                return false;
+            }
+            GameGpuState.ScaledW = w;
+            GameGpuState.ScaledH = h;
+        }
+        if (PostVao == 0u) {
+            PostVao = GlBridge.GenOne(gl.GenVertexArrays);
+            if (PostVao == 0u) { return false; }
+        }
+        return true;
+    }
+}
+
+internal class InstanceSnapshot {
+    private const int Stride = GameGpuState.InstanceFloats * 4;
+    private byte[] bytes;
+    public nint Source;
+    public int MeshId;
+    public int Misses;
+    public int Skip;
+    public nint Offset;
+    public int Count;
+
+    public void Store(nint src, int count, nint offset) {
+        int size = count * Stride;
+        if (this.bytes == null || this.bytes.Length < size) {
+            int cap = 32;
+            while (cap < count) { cap = cap * 2; }
+            this.bytes = new byte[cap * Stride];
+        }
+        NativeMemory.Copy((nint)this.bytes, src, size);
+        this.Count = count;
+        this.Offset = offset;
+    }
+
+    public bool Matches(nint src, int count) {
+        return NativeMemory.Compare(src, (nint)this.bytes, count * Stride) == 0;
+    }
+
+    // 内容有差异时，返回实际更新字节，-1 走环形缓冲追加。
+    public int Update(GlApi gl, uint vbo, nint src, int count) {
+        nint old = (nint)this.bytes;
+        if (gl.BufferSubData == null) { return -1; }
+        int first = 0;
+        int end = count;
+        // 两端都变了就直接追加。其余情况按块定位，再精确到实例。
+        if (NativeMemory.Compare(src, old, Stride) != 0 &&
+            NativeMemory.Compare(src + (count - 1) * Stride, old + (count - 1) * Stride, Stride) != 0) { return -1; }
+        while (first + 64 <= count && NativeMemory.Compare(src + first * Stride, old + first * Stride, 64 * Stride) == 0) {
+            first = first + 64;
+        }
+        while (first < count && NativeMemory.Compare(src + first * Stride, old + first * Stride, Stride) == 0) {
+            first = first + 1;
+        }
+        while (end - 64 > first && NativeMemory.Compare(src + (end - 64) * Stride, old + (end - 64) * Stride, 64 * Stride) == 0) {
+            end = end - 64;
+        }
+        while (end > first + 1 && NativeMemory.Compare(src + (end - 1) * Stride, old + (end - 1) * Stride, Stride) == 0) {
+            end = end - 1;
+        }
+        if (end - first > count / 4) { return -1; }
+        int start = first * Stride;
+        int size = (end - first) * Stride;
+        // 先前的 draw 可能仍在读取这段，交给 GL 保序，禁止 UNSYNCHRONIZED 映射。
+        gl.BindBuffer(GlBridge.ARRAY_BUFFER, vbo);
+        gl.BufferSubData(GlBridge.ARRAY_BUFFER, this.Offset + start, (nint)size, src + start);
+        NativeMemory.Copy(old + start, src + start, size);
+        return size;
+    }
+}
