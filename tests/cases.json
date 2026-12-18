@@ -1,0 +1,192 @@
+{
+  "conformance_gui_casual_game_retained_hud": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "@sdk/templates/game/snake/src/Entities/FeedItem.zan",
+      "@sdk/templates/game/snake/src/Entities/Orb.zan",
+      "@sdk/templates/game/snake/src/Entities/Particle.zan",
+      "@sdk/templates/game/snake/src/Entities/Popup.zan",
+      "@sdk/templates/game/snake/src/Entities/Profile.zan",
+      "@sdk/templates/game/snake/src/Entities/Ring.zan",
+      "@sdk/templates/game/snake/src/Entities/SegmentPoint.zan",
+      "@sdk/templates/game/snake/src/Entities/TrailPoint.zan",
+      "@sdk/templates/game/snake/src/Entities/Worm.zan",
+      "@sdk/templates/game/snake/src/Scenes/SnMenuScene.zan",
+      "@sdk/templates/game/snake/src/Scenes/SnOverScene.zan",
+      "@sdk/templates/game/snake/src/Scenes/SnPauseScene.zan",
+      "@sdk/templates/game/snake/src/Scenes/SnPlayScene.zan",
+      "@sdk/templates/game/snake/src/SnAi.zan",
+      "@sdk/templates/game/snake/src/SnArt.zan",
+      "@sdk/templates/game/snake/src/SnGame.zan",
+      "@sdk/templates/game/snake/src/SnHud.zan",
+      "@sdk/templates/game/snake/src/SnHudRoot.zan",
+      "@sdk/templates/game/snake/src/SnMinimap.zan",
+      "@sdk/templates/game/snake/src/SnShell.zan",
+      "@sdk/templates/game/snake/src/SnSkins.zan",
+      "@sdk/templates/game/snake/src/SnakeSim.zan",
+      "@sdk/templates/game/pin-circle/src/Entities/Pin.zan",
+      "@sdk/templates/game/pin-circle/src/Entities/RoundState.zan",
+      "@sdk/templates/game/pin-circle/src/PinFx.zan",
+      "@sdk/templates/game/pin-circle/src/PinHud.zan",
+      "@sdk/templates/game/pin-circle/src/PinLevels.zan",
+      "@sdk/templates/game/pin-circle/src/PinShell.zan",
+      "@sdk/templates/game/pin-circle/src/PinSim.zan",
+      "@sdk/templates/game/pin-circle/src/PinView.zan",
+      "@sdk/templates/game/pin-circle/src/PinWorld.zan",
+      "@sdk/templates/game/pin-circle/src/Scenes/PinMenuScene.zan",
+      "@sdk/templates/game/pin-circle/src/Scenes/PinOverScene.zan",
+      "@sdk/templates/game/pin-circle/src/Scenes/PinPlayScene.zan",
+      "@sdk/templates/game/pin-circle/src/Scenes/PinSelectScene.zan",
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/casual_game_retained_hud_test.out",
+    "src": "tests/gui/casual_game_retained_hud_test.zan"
+  },
+  "conformance_gui_input_root_composition": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/input_root_composition_test.out",
+    "src": "tests/gui/input_root_composition_test.zan"
+  },
+  "conformance_gui_match3_retained_hud": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "@sdk/templates/game/match3/src/Match3Fx.zan",
+      "@sdk/templates/game/match3/src/Match3Game.zan",
+      "@sdk/templates/game/match3/src/Match3Hud.zan",
+      "@sdk/templates/game/match3/src/Match3Levels.zan",
+      "@sdk/templates/game/match3/src/Match3Painter.zan",
+      "@sdk/templates/game/match3/src/Match3Scenes.zan",
+      "@sdk/templates/game/match3/src/Match3Sim.zan",
+      "@sdk/templates/game/match3/src/Match3Skin.zan",
+      "@root/tests/gui/models/Match3PreparationProbe.zan",
+      "--subsystem",
+      "console",
+      "-g",
+      "--check-leaks",
+      "--arc-guard",
+      "--strict-runtime"
+    ],
+    "out": "tests/gui/match3_retained_hud_test.out",
+    "src": "tests/gui/match3_retained_hud_test.zan"
+  },
+  "conformance_gui_render3d_orientation": {
+    "flags": [
+      "--subsystem",
+      "console"
+    ],
+    "out": "tests/conformance/gui_render3d_orientation.out",
+    "src": "tests/gui/render3d_orientation_test.zan"
+  },
+  "conformance_guihost_loop": {
+    "env": {
+      "ZAN_RT_HARD": "1"
+    },
+    "flags": [
+      "@root/tests/gui/models/HudPreparationProbe.zan",
+      "--subsystem",
+      "console",
+      "-g",
+      "--strict-runtime",
+      "--check-leaks",
+      "--arc-guard"
+    ],
+    "out": "tests/conformance/guihost_loop.out",
+    "src": "tests/gui/guihost_loop_test.zan"
+  },
+  "conformance_scene_router_input": {
+    "flags": [
+      "--subsystem",
+      "console",
+      "--check-leaks",
+      "--arc-guard"
+    ],
+    "out": "tests/gui/scene_router_input_test.out",
+    "src": "tests/gui/scene_router_input_test.zan"
+  },
+  "game_cdraw_blit_src": {
+    "arc": true,
+    "flags": [
+      "--embed",
+      "@root/tests/conformance/game_cdraw_blit_src_assets=cdrawfx"
+    ],
+    "out": "tests/conformance/game_cdraw_blit_src.out",
+    "src": "tests/conformance/game_cdraw_blit_src.zan"
+  },
+  "game_ckit_backdrop": {
+    "arc": true,
+    "flags": [
+      "--embed",
+      "@root/tests/conformance/game_ckit_backdrop_assets=ckitfx"
+    ],
+    "out": "tests/conformance/game_ckit_backdrop.out",
+    "src": "tests/conformance/game_ckit_backdrop.zan"
+  },
+  "game_ckit_slice": {
+    "arc": true,
+    "flags": [
+      "--embed",
+      "@root/tests/conformance/game_ckit_slice_assets=ckitslicefx"
+    ],
+    "out": "tests/conformance/game_ckit_slice.out",
+    "src": "tests/conformance/game_ckit_slice.zan"
+  },
+  "game_ctext_draw": {
+    "arc": true,
+    "out": "tests/conformance/game_ctext_draw.out",
+    "src": "tests/conformance/game_ctext_draw.zan"
+  },
+  "game_debug_console": {
+    "arc": true,
+    "out": "tests/conformance/game_debug_console.out",
+    "src": "tests/conformance/game_debug_console.zan"
+  },
+  "game_hud_mount_test": {
+    "arc": true,
+    "out": "tests/conformance/game_hud_mount_test.out",
+    "src": "tests/conformance/game_hud_mount_test.zan"
+  },
+  "game_kit_gameplay": {
+    "arc": true,
+    "out": "tests/conformance/game_kit_gameplay.out",
+    "src": "tests/conformance/game_kit_gameplay.zan"
+  },
+  "gltf_rig_and_collision": {
+    "arc": true,
+    "out": "tests/conformance/gltf_rig_and_collision.out",
+    "src": "tests/conformance/gltf_rig_and_collision.zan"
+  },
+  "gltf_skin_root_transform": {
+    "arc": true,
+    "out": "tests/conformance/gltf_skin_root_transform.out",
+    "src": "tests/conformance/gltf_skin_root_transform.zan"
+  },
+  "render3d_bake_props_rig": {
+    "arc": true,
+    "out": "tests/conformance/render3d_bake_props_rig.out",
+    "src": "tests/conformance/render3d_bake_props_rig.zan"
+  },
+  "render3d_model_thumbnail": {
+    "arc": true,
+    "out": "tests/conformance/render3d_model_thumbnail.out",
+    "src": "tests/conformance/render3d_model_thumbnail.zan"
+  }
+}
