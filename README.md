@@ -4,7 +4,7 @@ GUI, RHI/GPU 3D renderer, Canvas HUD, Kit drawing, and Markup host bindings for 
 
 ## Local development
 
-Place this checkout at `packages/Zan.Game.Gui` in your Zan project. The package manifest is [zan.pkg](zan.pkg) and the sources are under [src/](src/).
+Place this checkout at `.zan-packages/Zan.Game.Gui` in your Zan project. The package manifest is [zan.pkg](zan.pkg) and the sources are under [src/](src/).
 
 Direct dependencies
 
