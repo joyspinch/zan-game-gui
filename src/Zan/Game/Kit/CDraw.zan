@@ -141,6 +141,24 @@ public class CDraw {
         CDraw.lastSrcKey = null;
     }
 
+    private const long MaxImageFileBytes = 134217728L; // 128 MiB
+
+    private static byte[] ReadImageBounded(string path) {
+        if (path == null || path == "") { return null; }
+        try {
+            if (File.zan_embed_has(path) == 0) {
+                if (!File.Exists(path)) { return null; }
+                long sz = File.GetSize64(path);
+                if (sz <= 0L || sz > CDraw.MaxImageFileBytes) { return null; }
+            }
+            byte[] b = File.ReadAllBytes(path);
+            if (b == null || b.Length == 0 || (long)b.Length > CDraw.MaxImageFileBytes) { return null; }
+            return b;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
     public static string BlitSource(Canvas c, string path) {
         if (path == null) { return null; }
         if (CDraw.IsMemKey(path)) { return path; }
@@ -154,7 +172,8 @@ public class CDraw {
             CDraw.lastSrcKey = cached;
             return cached;
         }
-        byte[] b = File.ReadAllBytes(path);
+        byte[] b = CDraw.ReadImageBounded(path);
+        if (b == null) { return null; }
         string key = "mem:" + path;
         Canvas.ImageLoadMem(key, b, b.Length);
         CDraw.blitSources[path] = key;
@@ -179,13 +198,13 @@ public class CDraw {
             CDraw.lastSrcKey = cached;
             return cached != "" ? cached : null;
         }
-        if (!File.Exists(path)) {
+        byte[] b = CDraw.ReadImageBounded(path);
+        if (b == null) {
             CDraw.blitSources[path] = "";
             CDraw.lastSrcPath = path;
             CDraw.lastSrcKey = "";
             return null;
         }
-        byte[] b = File.ReadAllBytes(path);
         string key = "mem:" + path;
         Canvas.ImageLoadMem(key, b, b.Length);
         CDraw.blitSources[path] = key;
