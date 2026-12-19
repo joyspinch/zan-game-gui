@@ -23,11 +23,24 @@ public static class GltfLoader {
     private const int COMP_UINT = 5125;
     private const int COMP_FLOAT = 5126;
 
+    public const long MaxAssetFileBytes = 268435456L; // 256 MiB
+    private const int MaxBase64UriChars = 357913940; // ~256 MiB decoded
+
     // 从文件路径加载 .glb 或 .gltf。
     public static GltfModel LoadFile(string path) {
         if (path == null || path == "") { return null; }
-        byte[] data = File.ReadAllBytes(path);
-        if (data == null || data.Length < 12) { return null; }
+        byte[] data = null;
+        try {
+            if (File.zan_embed_has(path) == 0) {
+                if (!File.Exists(path)) { return null; }
+                long sz = File.GetSize64(path);
+                if (sz < 12L || sz > MaxAssetFileBytes) { return null; }
+            }
+            data = File.ReadAllBytes(path);
+        } catch (Exception) {
+            return null;
+        }
+        if (data == null || data.Length < 12 || (long)data.Length > MaxAssetFileBytes) { return null; }
         uint magic = ReadU32(data, 0);
         if (magic == GLB_MAGIC) {
             return LoadGlb(data);
@@ -113,18 +126,52 @@ public static class GltfLoader {
         return result;
     }
 
+    private static bool IsSafeRelativeUri(string uri) {
+        if (uri == null || uri == "") { return false; }
+        if (uri.StartsWith("/") || uri.StartsWith("\\")) { return false; }
+        if (uri.Length >= 2 && uri[1] == ':') { return false; }
+        int i = 0;
+        int n = uri.Length;
+        while (i < n) {
+            int start = i;
+            while (i < n && uri[i] != '/' && uri[i] != '\\') {
+                if ((uri[i] & 255) == 0) { return false; }
+                i = i + 1;
+            }
+            int segLen = i - start;
+            if (segLen == 2 && uri[start] == '.' && uri[start + 1] == '.') {
+                return false;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
     private static byte[] LoadBufferUri(string uri, string baseDir) {
         if (uri == null || uri == "") { return new byte[0]; }
         int comma = uri.IndexOf(",");
         if (uri.StartsWith("data:") && comma > 0) {
-            string b64 = uri.Substring(comma + 1, uri.Length - comma - 1);
+            int b64Len = uri.Length - comma - 1;
+            if (b64Len <= 0 || b64Len > MaxBase64UriChars) { return new byte[0]; }
+            string b64 = uri.Substring(comma + 1, b64Len);
             return Convert.FromBase64String(b64) ?? new byte[0];
         }
-        string fullPath = (baseDir != null && baseDir != "") ? Path.Combine(baseDir, uri) : uri;
-        if (File.Exists(fullPath)) {
-            return File.ReadAllBytes(fullPath);
+        if (baseDir != null && baseDir != "" && !IsSafeRelativeUri(uri)) {
+            return new byte[0];
         }
-        return new byte[0];
+        string fullPath = (baseDir != null && baseDir != "") ? Path.Combine(baseDir, uri) : uri;
+        if (File.zan_embed_has(fullPath) == 0) {
+            if (!File.Exists(fullPath)) { return new byte[0]; }
+            long sz = File.GetSize64(fullPath);
+            if (sz <= 0L || sz > MaxAssetFileBytes) { return new byte[0]; }
+        }
+        try {
+            byte[] data = File.ReadAllBytes(fullPath);
+            if (data == null || (long)data.Length > MaxAssetFileBytes) { return new byte[0]; }
+            return data;
+        } catch (Exception) {
+            return new byte[0];
+        }
     }
 
     private static List<GltfBufferView> ParseBufferViews(JsonDoc doc) {
