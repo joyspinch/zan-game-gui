@@ -354,7 +354,10 @@ public class GuiHost {
                 if (producer != null) { scene.DrawScene(view, top, slot); }
                 else { animation.DrawAnimation(view, top, Stopwatch.GetMicroseconds() - animationStart); }
                 return true;
-            }, this.SceneFailed, producer != null)) { throw new Exception("Could not queue scene"); }
+            }, this.SceneFailed, producer != null)) {
+                this.SceneFailed(new Exception("Could not queue scene"));
+                return false;
+            }
         }
         if (!this.app.ContinuePreparedFrame()) { return false; }
         this.hud.Paint(this.app);
