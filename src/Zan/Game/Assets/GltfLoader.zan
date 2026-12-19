@@ -118,7 +118,7 @@ public static class GltfLoader {
         int comma = uri.IndexOf(",");
         if (uri.StartsWith("data:") && comma > 0) {
             string b64 = uri.Substring(comma + 1, uri.Length - comma - 1);
-            return Convert.FromBase64String(b64);
+            return Convert.FromBase64String(b64) ?? new byte[0];
         }
         string fullPath = (baseDir != null && baseDir != "") ? Path.Combine(baseDir, uri) : uri;
         if (File.Exists(fullPath)) {
