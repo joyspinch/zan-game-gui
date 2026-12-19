@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "GUI, RHI/GPU 3D renderer, Canvas HUD, Kit drawing, and Markup host bindings for Zan.Game (decoupled from deterministic Zan.Game core for S25 isolation)"
 author = "Zan Team"
 license = "MIT"
-capabilities = ["Clipboard", "File", "Native", "Process", "Registry"]
+capabilities = ["Clipboard", "File", "Native", "Process"]
 
 [dependencies]
 Zan.Drawing = { version = "^1.0.0", source = "github:joyspinch/zan-drawing#main" }
