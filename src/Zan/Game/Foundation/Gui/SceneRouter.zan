@@ -200,17 +200,22 @@ public class SceneRouter : IGuiHostLoop {
     // File.ReadAllText 读取（发布包自动命中嵌入资源）。返回 body
     // 根；失败返回 null 并打日志（场景仍进 Update/Render，纯黑屏
     // 比崩溃好排查——日志里有 SCENE HTML FAILED 行）。
+    private const long MaxHtmlBytes = 16777216L;
+
     public Control LoadSceneHtml(string file, HtmlScene scene) {
         if (!this.installTried) {
             this.installTried = true;
             Html.Install();
         }
         string path = Assets.Find(file);
+        string target = File.Exists(path) ? path : file;
         string html = "";
-        if (File.Exists(path)) {
-            html = File.ReadAllText(path);
-        } else {
-            html = File.ReadAllText(file);
+        try {
+            if (target != null && target != "" && (File.zan_embed_has(target) != 0 || (File.GetSize64(target) >= 0L && File.GetSize64(target) <= SceneRouter.MaxHtmlBytes))) {
+                html = File.ReadAllText(target);
+            }
+        } catch (Exception) {
+            html = "";
         }
         if (html == null || html.Length == 0) {
             Console.WriteLine("SCENE HTML FAILED " + file);
