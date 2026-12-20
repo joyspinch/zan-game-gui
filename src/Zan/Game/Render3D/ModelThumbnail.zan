@@ -53,6 +53,10 @@ public static class ModelThumbnail {
     }
 
     // 画一张缩略图：先用 bg 铺底，再三点布光画模型（不投影、不雾化）。
+    private static float[] s_lightDirs;
+    private static float[] s_lightColors;
+    private static float[] s_lightAmbient;
+
     public static void Draw(Canvas c, PropLibrary lib, PropAsset p, Mat4 model, float yaw, float pitch, float margin, int bg) {
         if (c == null || p == null) { return; }
         int w = c.Width(); int h = c.Height();
@@ -63,20 +67,27 @@ public static class ModelThumbnail {
         Mat4 r = ViewRotation(yaw, pitch);
         float ex = r.M8 * 50.0f; float ey = r.M9 * 50.0f; float ez = r.M10 * 50.0f;
         c.ShadowClear();
-        c.SetLights3D(new float[] { r.M0 * 0.5f + r.M4 * 0.8f + r.M8 * 0.6f, r.M1 * 0.5f + r.M5 * 0.8f + r.M9 * 0.6f, r.M2 * 0.5f + r.M6 * 0.8f + r.M10 * 0.6f,
-                                    -r.M0 * 0.7f + r.M4 * 0.2f + r.M8 * 0.3f, -r.M1 * 0.7f + r.M5 * 0.2f + r.M9 * 0.3f, -r.M2 * 0.7f + r.M6 * 0.2f + r.M10 * 0.3f },
-                      new float[] { 1.35f, 1.3f, 1.25f, 0.45f, 0.5f, 0.6f },
-                      new float[] { 0.32f, 0.33f, 0.36f });
+        if (ModelThumbnail.s_lightDirs == null) { ModelThumbnail.s_lightDirs = new float[6]; }
+        if (ModelThumbnail.s_lightColors == null) { ModelThumbnail.s_lightColors = new float[] { 1.35f, 1.3f, 1.25f, 0.45f, 0.5f, 0.6f }; }
+        if (ModelThumbnail.s_lightAmbient == null) { ModelThumbnail.s_lightAmbient = new float[] { 0.32f, 0.33f, 0.36f }; }
+        ModelThumbnail.s_lightDirs[0] = r.M0 * 0.5f + r.M4 * 0.8f + r.M8 * 0.6f;
+        ModelThumbnail.s_lightDirs[1] = r.M1 * 0.5f + r.M5 * 0.8f + r.M9 * 0.6f;
+        ModelThumbnail.s_lightDirs[2] = r.M2 * 0.5f + r.M6 * 0.8f + r.M10 * 0.6f;
+        ModelThumbnail.s_lightDirs[3] = -r.M0 * 0.7f + r.M4 * 0.2f + r.M8 * 0.3f;
+        ModelThumbnail.s_lightDirs[4] = -r.M1 * 0.7f + r.M5 * 0.2f + r.M9 * 0.3f;
+        ModelThumbnail.s_lightDirs[5] = -r.M2 * 0.7f + r.M6 * 0.2f + r.M10 * 0.3f;
+        c.SetLights3D(ModelThumbnail.s_lightDirs, ModelThumbnail.s_lightColors, ModelThumbnail.s_lightAmbient);
         c.SetHemisphereAmbient3D(true, 0.42f, 0.44f, 0.48f, 0.18f, 0.17f, 0.16f);
         c.SetCamera3D(ex, ey, ez);
         c.SetFog3D(false, 0.0f, 0.0f, 0.0f, 1000.0f, 2000.0f);
         c.SetPointLights3D(null, null);
         c.SetCull3D(0);
         c.BeginFrame3D();
+        Mat4 mvp = Mat4.Mul(vp, model);
         for (int k = 0; k < p.MeshIds.Count; k = k + 1) {
             PbrMaterial mat = p.Materials[k];
             mat.Bind(c);
-            c.DrawMesh3DEx(p.MeshIds[k], Mat4.Mul(vp, model), model, unchecked((int)0xFFFFFFFF), mat.Albedo);
+            c.DrawMesh3DEx(p.MeshIds[k], mvp, model, unchecked((int)0xFFFFFFFF), mat.Albedo);
         }
         PbrMaterial.Unbind(c);
         c.EndFrame3D();
