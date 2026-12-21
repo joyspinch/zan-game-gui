@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Interop;
 using System.IO;
 using Zan.Json;
 using System.Numerics;
@@ -49,7 +50,7 @@ public static class GltfLoader {
         return LoadGltfBytes(data, null, baseDir);
     }
 
-    // 从内存 GLB 字节流加载。
+    // 从内存 GLB 字节流加载（JSON chunk 原位零拷贝解析，BIN chunk 单次 NativeMemory.Copy）。
     public static GltfModel LoadGlb(byte[] glb) {
         if (glb == null || glb.Length < 20) { return null; }
         uint magic = ReadU32(glb, 0);
@@ -58,7 +59,8 @@ public static class GltfLoader {
         if (magic != GLB_MAGIC || version != 2u || (long)totalLen > (long)glb.Length) {
             return null;
         }
-        byte[] jsonBytes = null;
+        int jsonOff = -1;
+        int jsonLen = 0;
         byte[] binBytes = null;
         int pos = 12;
         int end = (int)totalLen;
@@ -69,15 +71,18 @@ public static class GltfLoader {
             if (chunkLenU > (uint)(end - (int)bodyStart) || bodyStart + (long)chunkLenU > (long)end) { break; }
             int chunkLen = (int)chunkLenU;
             pos = (int)bodyStart;
-            if (chunkType == CHUNK_JSON && jsonBytes == null) {
-                jsonBytes = SliceBytes(glb, pos, chunkLen);
+            if (chunkType == CHUNK_JSON && jsonOff < 0) {
+                jsonOff = pos;
+                jsonLen = chunkLen;
             } else if (chunkType == CHUNK_BIN && binBytes == null) {
                 binBytes = SliceBytes(glb, pos, chunkLen);
             }
             pos = pos + chunkLen;
         }
-        if (jsonBytes == null) { return null; }
-        return LoadGltfBytes(jsonBytes, binBytes, "");
+        if (jsonOff < 0 || jsonLen <= 0) { return null; }
+        JsonDoc doc = JsonDoc.ParseBytes(glb, jsonOff, jsonLen);
+        if (doc == null) { return null; }
+        return LoadGltfDoc(doc, binBytes, "");
     }
 
     // 从内存 glTF JSON + 可选内嵌 BIN 缓冲加载。
@@ -85,7 +90,10 @@ public static class GltfLoader {
         if (jsonBytes == null || jsonBytes.Length == 0) { return null; }
         JsonDoc doc = JsonDoc.ParseBytes(jsonBytes, 0, jsonBytes.Length);
         if (doc == null) { return null; }
+        return LoadGltfDoc(doc, glbBin, baseDir);
+    }
 
+    private static GltfModel LoadGltfDoc(JsonDoc doc, byte[] glbBin, string baseDir) {
         List<byte[]> buffers = ParseBuffers(doc, glbBin, baseDir);
         List<GltfBufferView> views = ParseBufferViews(doc);
         List<GltfAccessor> accessors = ParseAccessors(doc);
@@ -179,6 +187,7 @@ public static class GltfLoader {
         int arr = doc.Get("bufferViews");
         if (arr < 0) { return list; }
         int count = doc.Count(arr);
+        list.Reserve(count);
         int c = doc.FirstChild(arr);
         for (int i = 0; i < count && c >= 0; i = i + 1) {
             GltfBufferView bv = new GltfBufferView();
@@ -197,6 +206,7 @@ public static class GltfLoader {
         int arr = doc.Get("accessors");
         if (arr < 0) { return list; }
         int count = doc.Count(arr);
+        list.Reserve(count);
         int c = doc.FirstChild(arr);
         for (int i = 0; i < count && c >= 0; i = i + 1) {
             GltfAccessor acc = new GltfAccessor();
@@ -401,9 +411,10 @@ public static class GltfLoader {
 
         float maxRadSq = 0.0f;
         for (int i = 0; i < vCount; i = i + 1) {
-            float px = positions[i * 3];
-            float py = positions[i * 3 + 1];
-            float pz = positions[i * 3 + 2];
+            int p3 = i * 3;
+            float px = positions[p3];
+            float py = positions[p3 + 1];
+            float pz = positions[p3 + 2];
             float rSq = px * px + py * py + pz * pz;
             if (rSq > maxRadSq) { maxRadSq = rSq; }
         }
@@ -416,27 +427,54 @@ public static class GltfLoader {
         gp.IsSkinned = isSkinned;
         gp.BoundsRadius = boundsRadius;
 
+        int triIndices = (indices.Length / 3) * 3;
+        bool fullUv = (uvs != null && uvs.Length >= vCount * 2);
+
         if (isSkinned) {
             int[] joints = ReadIntAccessor(jointsAcc, buffers, views, accessors);
             float[] weights = ReadFloatAccessor(weightsAcc, buffers, views, accessors);
+            bool fullJoints = (joints != null && joints.Length >= vCount * 4);
+            bool fullWeights = (weights != null && weights.Length >= vCount * 4);
+            bool identityJoints = (jointToSkel == null);
+            if (!identityJoints) {
+                identityJoints = true;
+                for (int ji = 0; ji < jointToSkel.Length; ji = ji + 1) {
+                    if (jointToSkel[ji] != ji) { identityJoints = false; break; }
+                }
+            }
             SkinnedMesh3D sm = new SkinnedMesh3D();
+            sm.EnsureCapacity(vCount, triIndices);
             for (int i = 0; i < vCount; i = i + 1) {
-                float u = (uvs != null && i * 2 + 1 < uvs.Length) ? uvs[i * 2] : 0.0f;
-                float vv = (uvs != null && i * 2 + 1 < uvs.Length) ? uvs[i * 2 + 1] : 0.0f;
-                int j0 = RemapJointIndex((joints != null && i * 4 + 3 < joints.Length) ? joints[i * 4] : 0, jointToSkel);
-                int j1 = RemapJointIndex((joints != null && i * 4 + 3 < joints.Length) ? joints[i * 4 + 1] : 0, jointToSkel);
-                int j2 = RemapJointIndex((joints != null && i * 4 + 3 < joints.Length) ? joints[i * 4 + 2] : 0, jointToSkel);
-                int j3 = RemapJointIndex((joints != null && i * 4 + 3 < joints.Length) ? joints[i * 4 + 3] : 0, jointToSkel);
-                float w0 = (weights != null && i * 4 + 3 < weights.Length) ? weights[i * 4] : 1.0f;
-                float w1 = (weights != null && i * 4 + 3 < weights.Length) ? weights[i * 4 + 1] : 0.0f;
-                float w2 = (weights != null && i * 4 + 3 < weights.Length) ? weights[i * 4 + 2] : 0.0f;
-                float w3 = (weights != null && i * 4 + 3 < weights.Length) ? weights[i * 4 + 3] : 0.0f;
+                int p3 = i * 3;
+                int uv2 = i * 2;
+                int jw4 = i * 4;
+                float u = fullUv ? uvs[uv2] : ((uvs != null && uv2 + 1 < uvs.Length) ? uvs[uv2] : 0.0f);
+                float vv = fullUv ? uvs[uv2 + 1] : ((uvs != null && uv2 + 1 < uvs.Length) ? uvs[uv2 + 1] : 0.0f);
+                int j0;
+                int j1;
+                int j2;
+                int j3;
+                if (fullJoints && identityJoints) {
+                    j0 = joints[jw4] >= 0 ? joints[jw4] : 0;
+                    j1 = joints[jw4 + 1] >= 0 ? joints[jw4 + 1] : 0;
+                    j2 = joints[jw4 + 2] >= 0 ? joints[jw4 + 2] : 0;
+                    j3 = joints[jw4 + 3] >= 0 ? joints[jw4 + 3] : 0;
+                } else {
+                    j0 = RemapJointIndex((joints != null && jw4 + 3 < joints.Length) ? joints[jw4] : 0, jointToSkel);
+                    j1 = RemapJointIndex((joints != null && jw4 + 3 < joints.Length) ? joints[jw4 + 1] : 0, jointToSkel);
+                    j2 = RemapJointIndex((joints != null && jw4 + 3 < joints.Length) ? joints[jw4 + 2] : 0, jointToSkel);
+                    j3 = RemapJointIndex((joints != null && jw4 + 3 < joints.Length) ? joints[jw4 + 3] : 0, jointToSkel);
+                }
+                float w0 = fullWeights ? weights[jw4] : ((weights != null && jw4 + 3 < weights.Length) ? weights[jw4] : 1.0f);
+                float w1 = fullWeights ? weights[jw4 + 1] : ((weights != null && jw4 + 3 < weights.Length) ? weights[jw4 + 1] : 0.0f);
+                float w2 = fullWeights ? weights[jw4 + 2] : ((weights != null && jw4 + 3 < weights.Length) ? weights[jw4 + 2] : 0.0f);
+                float w3 = fullWeights ? weights[jw4 + 3] : ((weights != null && jw4 + 3 < weights.Length) ? weights[jw4 + 3] : 0.0f);
                 sm.Vertex(
-                    positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2],
-                    normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2],
+                    positions[p3], positions[p3 + 1], positions[p3 + 2],
+                    normals[p3], normals[p3 + 1], normals[p3 + 2],
                     u, vv, j0, j1, j2, j3, w0, w1, w2, w3);
             }
-            for (int t = 0; t + 2 < indices.Length; t = t + 3) {
+            for (int t = 0; t < triIndices; t = t + 3) {
                 sm.Triangle(indices[t], indices[t + 1], indices[t + 2]);
             }
             gp.SkinnedMesh = sm;
@@ -444,24 +482,27 @@ public static class GltfLoader {
             Mesh3D m = new Mesh3D();
             bool hasColor = colors != null && (colorStride == 3 || colorStride == 4)
                 && colors.Length >= vCount * colorStride;
+            m.EnsureCapacity(vCount, triIndices, hasColor);
             for (int i = 0; i < vCount; i = i + 1) {
-                float u = (uvs != null && i * 2 + 1 < uvs.Length) ? uvs[i * 2] : 0.0f;
-                float vv = (uvs != null && i * 2 + 1 < uvs.Length) ? uvs[i * 2 + 1] : 0.0f;
+                int p3 = i * 3;
+                int uv2 = i * 2;
+                float u = fullUv ? uvs[uv2] : ((uvs != null && uv2 + 1 < uvs.Length) ? uvs[uv2] : 0.0f);
+                float vv = fullUv ? uvs[uv2 + 1] : ((uvs != null && uv2 + 1 < uvs.Length) ? uvs[uv2 + 1] : 0.0f);
                 if (hasColor) {
                     int ci = i * colorStride;
                     float ca = colorStride == 4 ? colors[ci + 3] : 1.0f;
                     m.VertexC(
-                        positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2],
-                        normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2],
+                        positions[p3], positions[p3 + 1], positions[p3 + 2],
+                        normals[p3], normals[p3 + 1], normals[p3 + 2],
                         u, vv, colors[ci], colors[ci + 1], colors[ci + 2], ca);
                 } else {
                     m.Vertex(
-                        positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2],
-                        normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2],
+                        positions[p3], positions[p3 + 1], positions[p3 + 2],
+                        normals[p3], normals[p3 + 1], normals[p3 + 2],
                         u, vv);
                 }
             }
-            for (int t = 0; t + 2 < indices.Length; t = t + 3) {
+            for (int t = 0; t < triIndices; t = t + 3) {
                 m.Triangle(indices[t], indices[t + 1], indices[t + 2]);
             }
             gp.Mesh = m;
@@ -474,6 +515,7 @@ public static class GltfLoader {
         int nodesSlot = doc.Get("nodes");
         if (nodesSlot < 0) { return nodes; }
         int nodeCount = doc.Count(nodesSlot);
+        nodes.Reserve(nodeCount);
         int nc = doc.FirstChild(nodesSlot);
         float[] mat16 = new float[16];
         for (int i = 0; i < nodeCount && nc >= 0; i = i + 1) {
@@ -652,13 +694,15 @@ public static class GltfLoader {
             string clipName = nameSlot >= 0 ? doc.StrOfSlot(nameSlot) : ("anim_" + ai.ToString());
             AnimationClip clip = new AnimationClip(clipName, 0.0f);
 
-            // 解析 samplers
             List<int> samplerIn = new List<int>();
             List<int> samplerOut = new List<int>();
             List<bool> samplerCubic = new List<bool>();
             int samplersSlot = doc.Get(ac, "samplers");
             if (samplersSlot >= 0) {
                 int sCount = doc.Count(samplersSlot);
+                samplerIn.Reserve(sCount);
+                samplerOut.Reserve(sCount);
+                samplerCubic.Reserve(sCount);
                 int sc = doc.FirstChild(samplersSlot);
                 for (int si = 0; si < sCount && sc >= 0; si = si + 1) {
                     samplerIn.Add(doc.IntAt(doc.Get(sc, "input"), -1));
@@ -670,7 +714,6 @@ public static class GltfLoader {
                 }
             }
 
-            // 解析 channels 并写入 AnimationClip 轨道
             int channelsSlot = doc.Get(ac, "channels");
             if (channelsSlot >= 0) {
                 int chCount = doc.Count(channelsSlot);
@@ -777,7 +820,24 @@ public static class GltfLoader {
         }
         int stride = (int)strideL;
         int baseOff = (int)baseOffL;
-        float[] dst = new float[(int)totalOutL];
+        int totalOut = (int)totalOutL;
+        float[] dst = new float[totalOut];
+        if (acc.ComponentType == COMP_FLOAT) {
+            int compCnt = acc.ComponentCount;
+            if (stride == compCnt * 4) {
+                NativeMemory.Copy((nint)dst, (nint)buf + (nint)baseOff, (nint)(totalOut * 4));
+                return dst;
+            }
+            nint srcBase = (nint)buf + (nint)baseOff;
+            for (int i = 0; i < acc.Count; i = i + 1) {
+                nint rowPtr = srcBase + (nint)(i * stride);
+                int outBase = i * compCnt;
+                for (int k = 0; k < compCnt; k = k + 1) {
+                    dst[outBase + k] = NativeMemory.Read<float>(rowPtr + (nint)(k * 4));
+                }
+            }
+            return dst;
+        }
         for (int i = 0; i < acc.Count; i = i + 1) {
             int rowOff = baseOff + i * stride;
             for (int k = 0; k < acc.ComponentCount; k = k + 1) {
@@ -810,7 +870,47 @@ public static class GltfLoader {
         }
         int stride = (int)strideL;
         int baseOff = (int)baseOffL;
-        int[] dst = new int[(int)totalOutL];
+        int totalOut = (int)totalOutL;
+        int[] dst = new int[totalOut];
+        if (acc.ComponentType == COMP_USHORT && stride == acc.ComponentCount * 2) {
+            nint srcPtr = (nint)buf + (nint)baseOff;
+            nint dstPtr = (nint)dst;
+            int idx = 0;
+            while (idx + 3 < totalOut) {
+                ulong packed = NativeMemory.Read<ulong>(srcPtr + (nint)(idx * 2));
+                ulong loPair = (packed & 0xFFFFUL) | (((packed >> 16) & 0xFFFFUL) << 32);
+                ulong hiPair = ((packed >> 32) & 0xFFFFUL) | ((packed >> 48) << 32);
+                NativeMemory.Write<ulong>(dstPtr + (nint)(idx * 4), loPair);
+                NativeMemory.Write<ulong>(dstPtr + (nint)((idx + 2) * 4), hiPair);
+                idx = idx + 4;
+            }
+            while (idx < totalOut) {
+                dst[idx] = (int)NativeMemory.Read<ushort>(srcPtr + (nint)(idx * 2));
+                idx = idx + 1;
+            }
+            return dst;
+        }
+        if (acc.ComponentType == COMP_UBYTE && stride == acc.ComponentCount) {
+            nint srcPtr = (nint)buf + (nint)baseOff;
+            int idx = 0;
+            while (idx + 3 < totalOut) {
+                uint packed = NativeMemory.Read<uint>(srcPtr + (nint)idx);
+                dst[idx] = (int)(packed & 255U);
+                dst[idx + 1] = (int)((packed >> 8) & 255U);
+                dst[idx + 2] = (int)((packed >> 16) & 255U);
+                dst[idx + 3] = (int)(packed >> 24);
+                idx = idx + 4;
+            }
+            while (idx < totalOut) {
+                dst[idx] = (int)buf[baseOff + idx] & 255;
+                idx = idx + 1;
+            }
+            return dst;
+        }
+        if (acc.ComponentType == COMP_UINT && stride == acc.ComponentCount * 4) {
+            NativeMemory.Copy((nint)dst, (nint)buf + (nint)baseOff, (nint)(totalOut * 4));
+            return dst;
+        }
         for (int i = 0; i < acc.Count; i = i + 1) {
             int rowOff = baseOff + i * stride;
             for (int k = 0; k < acc.ComponentCount; k = k + 1) {
@@ -887,15 +987,14 @@ public static class GltfLoader {
     }
 
     private static uint ReadU32(byte[] b, int off) {
-        return (uint)(b[off] & 255)
-            | ((uint)(b[off + 1] & 255) << 8)
-            | ((uint)(b[off + 2] & 255) << 16)
-            | ((uint)(b[off + 3] & 255) << 24);
+        return NativeMemory.Read<uint>((nint)b + (nint)off);
     }
 
     private static byte[] SliceBytes(byte[] src, int off, int len) {
         byte[] dst = new byte[len];
-        for (int i = 0; i < len; i = i + 1) { dst[i] = src[off + i]; }
+        if (len > 0) {
+            NativeMemory.Copy((nint)dst, (nint)src + (nint)off, (nint)len);
+        }
         return dst;
     }
 }

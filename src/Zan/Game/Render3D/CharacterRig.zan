@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Interop;
 using System.Numerics;
 using Zan.Gui;
 using Zan.Game.Graphics;
@@ -28,6 +29,9 @@ public class CharacterRig {
     private int iLUp; private int iLLeg; private int iLFoot; private int iRUp; private int iRLeg; private int iRFoot;
     private int iLArm; private int iLFore; private int iLHand; private int iRArm; private int iRFore; private int iRHand;
     private int iHead = -1;
+    private ulong rArmMask;
+    private ulong lArmMask;
+    private int armMaskBoneCount = -1;
     private List<float> deadCacheSides;
     private List<float[]> deadCacheMats;
     // IK 手位（相对上胸椎，米）
@@ -89,10 +93,31 @@ public class CharacterRig {
         this.iLArm = s.IndexOf(n.LeftArm); this.iLFore = s.IndexOf(n.LeftForeArm); this.iLHand = s.IndexOf(n.LeftHand);
         this.iRArm = s.IndexOf(n.RightArm); this.iRFore = s.IndexOf(n.RightForeArm); this.iRHand = s.IndexOf(n.RightHand);
         this.iHead = s.IndexOf("Head");
+        this.RebuildArmMasks(s);
         this.deadCacheSides = null;
         this.deadCacheMats = null;
         this.Ok = (c == null || this.Mesh > 0) && s.IndexOf(n.Hips) >= 0;
         return this.Ok;
+    }
+
+    private void RebuildArmMasks(Skeleton s) {
+        if (s == null) {
+            this.rArmMask = 0UL;
+            this.lArmMask = 0UL;
+            this.armMaskBoneCount = -1;
+            return;
+        }
+        int bc = s.Count();
+        int lim = bc < 64 ? bc : 64;
+        ulong rm = 0UL;
+        ulong lm = 0UL;
+        for (int i = 0; i < lim; i = i + 1) {
+            if (CharacterRig.Under(s, i, this.iRArm)) { rm = rm | (1UL << i); }
+            if (CharacterRig.Under(s, i, this.iLArm)) { lm = lm | (1UL << i); }
+        }
+        this.rArmMask = rm;
+        this.lArmMask = lm;
+        this.armMaskBoneCount = bc;
     }
 
     // 在 hand 下新建手指骨（绑定在手长 split 比例处），把更远端的顶点改挂过去；返回新骨索引或 -1。
@@ -195,7 +220,6 @@ public class CharacterRig {
         if (this.Twist != 0.0f) { this.RotateWorld(this.iSpineMid, upAxis, this.Twist * 0.5f); this.RotateWorld(this.iSpineHigh, upAxis, this.Twist * 0.5f); }
         if (aimIk && this.iSpineHigh >= 0 && this.iRHand >= 0 && this.iLHand >= 0) {
             Transform3D chest = s.WorldPose(this.iSpineHigh);
-            // 方向向量取刚体部分：世界姿势含根缩放时先归一化
             Vector3 fwd = Vector3.Normalize(chest.TransformDirection(new Vector3(0.0f, 0.0f, 1.0f)));
             Vector3 up = Vector3.Normalize(chest.TransformDirection(new Vector3(0.0f, 1.0f, 0.0f)));
             Vector3 side = Vector3.Normalize(chest.TransformDirection(new Vector3(1.0f, 0.0f, 0.0f)));
@@ -253,7 +277,9 @@ public class CharacterRig {
         float[] cached = this.PoseDeadShared(t, side, out count);
         if (cached != null) {
             int n = Math.Min(cached.Length, outBones.Length);
-            for (int i = 0; i < n; i = i + 1) { outBones[i] = cached[i]; }
+            if (n > 0) {
+                NativeMemory.Copy((nint)outBones, (nint)cached, (nint)(n * 4));
+            }
             return count;
         }
         return this.ComputeDeadBones(t, side, outBones);
@@ -270,15 +296,12 @@ public class CharacterRig {
         this.RotateWorld(this.iLLeg, right, 1.5f * k); this.RotateWorld(this.iRLeg, right, 1.1f * k);
         this.RotateWorld(this.iSpineLow, right, 0.35f * k); this.RotateWorld(this.iSpineMid, right, 0.25f * k);
         this.RotateWorld(this.iSpineHigh, fwdAxis, -0.25f * side * k);
-        // 手臂：从 A 字姿态向下、略向外张开
         this.RotateWorld(this.iRArm, fwdAxis, 0.7f * k); this.RotateWorld(this.iLArm, fwdAxis, -0.7f * k);
         this.RotateWorld(this.iRFore, right, -0.6f * k); this.RotateWorld(this.iLFore, right, -0.4f * k);
         if (this.iHead >= 0) { this.RotateWorld(this.iHead, right, 0.5f * k); this.RotateWorld(this.iHead, fwdAxis, -0.5f * side * k); }
         return SkinnedMesh3D.BuildBoneMatricesTo(s, outBones);
     }
 
-    // 倒地：t = 死亡后时间（秒）。0.5 秒内膝盖弯、上身塌、手臂松垂、头垂下（side 决定头和手偏向哪边，-1..1）。
-    // 身体整体如何倒（转到地面）由调用方的模型矩阵处理；这里只负责让躯体"软"下来。
     public float[] PoseDead(float t, float side) {
         int count = this.Skeleton.Count();
         if (count > 64) { count = 64; }
@@ -290,6 +313,9 @@ public class CharacterRig {
     // 第一人称手臂：把骨骼矩阵写入调用方缓冲 outBones（零分配），返回写入的骨骼数。
     public int PoseArmsTo(Vector3 rightTarget, Vector3 rightPole, Vector3 leftTarget, Vector3 leftPole, bool left, Vector3 collapseTo, float[] outBones) {
         Skeleton s = this.Skeleton;
+        if (this.armMaskBoneCount != s.Count()) {
+            this.RebuildArmMasks(s);
+        }
         s.ResetToBindPose();
         if (this.Walk != null) { this.Walk.ApplyTo(s, this.Walk.Duration * 0.02f, this.pose); }
         if (this.iRArm >= 0 && this.iRFore >= 0 && this.iRHand >= 0) {
@@ -306,18 +332,20 @@ public class CharacterRig {
             this.HandX = hw.X; this.HandY = hw.Y; this.HandZ = hw.Z;
         }
         int count = SkinnedMesh3D.BuildBoneMatricesTo(s, outBones);
+        ulong keepMask = left ? (this.rArmMask | this.lArmMask) : this.rArmMask;
+        nint outPtr = (nint)outBones;
         for (int i = 0; i < count; i = i + 1) {
-            bool k = CharacterRig.Under(s, i, this.iRArm) || (left && CharacterRig.Under(s, i, this.iLArm));
+            bool k = i < 64
+                ? (((keepMask >>> i) & 1UL) != 0UL)
+                : (CharacterRig.Under(s, i, this.iRArm) || (left && CharacterRig.Under(s, i, this.iLArm)));
             if (k) { continue; }
             int o = i * 16;
-            for (int j = 0; j < 16; j = j + 1) { outBones[o + j] = 0.0f; }
+            NativeMemory.Fill(outPtr + (nint)(o * 4), 0, (nint)48);
             outBones[o + 12] = collapseTo.X; outBones[o + 13] = collapseTo.Y; outBones[o + 14] = collapseTo.Z; outBones[o + 15] = 1.0f;
         }
         return count;
     }
 
-    // 第一人称手臂：待机姿态上把右手（left 为真时连同左手）IK 到模型空间目标；手臂链以外的骨骼
-    // （头、躯干、腿，left 为假时含左臂）塌缩到模型空间点 collapseTo，近处镜头里只剩手臂。返回骨骼矩阵。
     public float[] PoseArms(Vector3 rightTarget, Vector3 rightPole, Vector3 leftTarget, Vector3 leftPole, bool left, Vector3 collapseTo) {
         int count = this.Skeleton.Count();
         if (count > 64) { count = 64; }
