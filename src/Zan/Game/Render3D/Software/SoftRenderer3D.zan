@@ -187,7 +187,7 @@ public sealed class SoftRenderer3D {
     }
 
     public void Dispose() {
-        foreach (int k in this.meshes.Keys) {
+        foreach (int k in this.meshes) {
             SoftMeshData d = this.meshes[k];
             if (d != null) { d.Dispose(); }
         }

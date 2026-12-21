@@ -233,7 +233,7 @@ internal static partial class GameGpuResources {
     private static void DropOwnTextures(bool deleteGl) {
         if (deleteGl && ownTex != null && GameGpuState.Gl != null) {
             GlApi gl = GameGpuState.Gl;
-            foreach (string key in ownTex.Keys) {
+            foreach (string key in ownTex) {
                 OwnTex3D e = ownTex[key];
                 if (e != null && e.Tex != 0u) {
                     GlBridge.DeleteOne(gl.DeleteTextures, e.Tex);
