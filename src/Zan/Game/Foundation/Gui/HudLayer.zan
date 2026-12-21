@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Zan.Gui;
+using Zan.Gui.Platform.Common;
 using Zan.Gui.Widget;
+using Zan.Game.Core;
 
 namespace Zan.Game.Foundation.Gui;
 
@@ -21,10 +23,52 @@ public class HudLayer {
     int boundsHeight;
     int bindingGeneration;
 
+    // 静态 HUD 透明 GPU 图层缓存：仅在 GPU 后端激活且 HUD 连续静止时启用，
+    // 动态更新帧零额外拷贝直绘宿主画布，任何布局/脏区/悬停/按压/焦点/动画变化自动秒级失效。
+    Canvas cacheCanvas;
+    bool cacheValid;
+    int cleanStreak;
+    int lastLayoutEpoch = -1;
+    int lastAttrEpoch = -1;
+    int lastPaintSerial = -1;
+    int lastRuleSig = -1;
+    int lastDpiScale = -1;
+    weak Control lastHover;
+    weak Control lastPress;
+    weak Control lastFocus;
+    bool hasState;
+    int lastCanvasW = -1;
+    int lastCanvasH = -1;
+    int lastBoundsX = -1;
+    int lastBoundsY = -1;
+    int lastBoundsW = -1;
+    int lastBoundsH = -1;
+    int lastBindGen = -1;
+
     public HudLayer() {
         this.controls = new List<Control>();
         this.visible = true;
         this.useDefaultBounds = true;
+    }
+
+    void InvalidateCache() {
+        this.cacheValid = false;
+        this.cleanStreak = 0;
+        this.hasState = false;
+    }
+
+    public void DropCache() {
+        this.cacheValid = false;
+        this.cleanStreak = 0;
+        this.hasState = false;
+        this.lastHover = null;
+        this.lastPress = null;
+        this.lastFocus = null;
+        if (this.cacheCanvas != null) {
+            Canvas old = this.cacheCanvas;
+            this.cacheCanvas = null;
+            old.Destroy();
+        }
     }
 
     // 输入顺序与合成一致：HUD 后加者在上，其下才是宿主原来的内容树。
@@ -47,6 +91,7 @@ public class HudLayer {
         bindingGeneration = bindingGeneration + 1;
         int generation = bindingGeneration;
         if (this.inputApp != app) {
+            this.DropCache();
             if (this.preparation != null) { this.preparation.RetireViews(); }
             if (this.inputRoot != null) { this.inputRoot.Detach(); }
             if (generation != bindingGeneration) { return; }
@@ -87,7 +132,9 @@ public class HudLayer {
         if (this.visible == v) { return; }
         this.visible = v;
         bindingGeneration = bindingGeneration + 1;
+        this.InvalidateCache();
         if (!v) {
+            this.DropCache();
             if (this.preparation != null) { this.preparation.RetireViews(); }
             if (this.inputRoot != null) { this.inputRoot.Detach(); }
         } else if (this.inputApp != null) { this.Bind(this.inputApp); }
@@ -122,21 +169,31 @@ public class HudLayer {
 
     // App-space region, consumed by the existing view scopes before input and paint.
     public void SetBounds(int x, int y, int width, int height) {
+        int nw = width > 0 ? width : 0;
+        int nh = height > 0 ? height : 0;
+        if (!this.useDefaultBounds && this.boundsX == x && this.boundsY == y
+            && this.boundsWidth == nw && this.boundsHeight == nh) {
+            return;
+        }
         this.useDefaultBounds = false;
         this.boundsX = x;
         this.boundsY = y;
-        this.boundsWidth = width > 0 ? width : 0;
-        this.boundsHeight = height > 0 ? height : 0;
+        this.boundsWidth = nw;
+        this.boundsHeight = nh;
+        this.InvalidateCache();
     }
 
     public void UseDefaultBounds() {
+        if (this.useDefaultBounds) { return; }
         this.useDefaultBounds = true;
+        this.InvalidateCache();
     }
 
     // 挂载一个 GUI 控件至 HUD 层。
     public void Add(Control control) {
         if (control != null) {
             this.controls.Add(control);
+            this.InvalidateCache();
             if (this.preparation != null && this.inputApp != null) {
                 // A newly registered scope has no proof in the already-prepared frame.
                 this.inputApp.InvalidatePreparation();
@@ -152,6 +209,7 @@ public class HudLayer {
         if (idx >= 0) {
             // Commit membership before focus/cancel callbacks can re-enter Add/Remove/Clear.
             this.controls.RemoveAt(idx);
+            this.InvalidateCache();
             if (this.preparation != null) { this.preparation.Remove(control); }
             if (this.inputRoot != null) { this.inputRoot.ReleaseInput(control); }
             return true;
@@ -163,6 +221,7 @@ public class HudLayer {
     public void Clear() {
         List<Control> previous = this.controls;
         this.controls = new List<Control>();
+        this.DropCache();
         if (this.preparation != null) { this.preparation.RetireViews(); }
         App app = this.inputApp;
         int generation = bindingGeneration;
@@ -179,17 +238,170 @@ public class HudLayer {
         return this.controls.Count;
     }
 
+    static bool IsNodeCacheSafe(Control node) {
+        if (node == null || !node.visible) { return true; }
+        if (node is GameViewport) { return false; }
+        if (node.extra != null) {
+            if (node.extra.Paint != null || node.extra.motionActive || node.extra.kfCache != null) {
+                return false;
+            }
+        }
+        StyleBox sb = node.computedStyle;
+        if (sb != null && (sb.blur > 0 || sb.paintAnim != 0 || sb.animMs > 0)) {
+            return false;
+        }
+        int n = node.ChildCount();
+        for (int i = 0; i < n; i = i + 1) {
+            if (!HudLayer.IsNodeCacheSafe(node.ChildAt(i))) { return false; }
+        }
+        return true;
+    }
+
+    bool CanCacheGpuLayer(App app) {
+        if (app == null || app.canvas == null || this.controls.Count == 0) { return false; }
+        if (Canvas.Backend() != "gl") { return false; }
+        if (app.Anim != null && (app.Anim.anims.Count > 0 || app.Anim.animRequestCount > 0)) {
+            return false;
+        }
+        for (int i = 0; i < this.controls.Count; i = i + 1) {
+            if (!HudLayer.IsNodeCacheSafe(this.controls[i])) { return false; }
+        }
+        return true;
+    }
+
+    void PaintDirect(App app, int generation, List<Control> prepared) {
+        for (int i = 0; i < prepared.Count; i = i + 1) {
+            Control c = prepared[i];
+            if (c != null && c.visible) { c.RenderTree(app); }
+            if (generation != bindingGeneration || prepared != this.controls || !this.PaintCurrent(app)) { return; }
+        }
+    }
+
     // Bind and configure bounds before the shared App preparation. Painting only
     // consumes that borrowed tree; it never reinstalls a hidden or detached adapter.
     public void Paint(App app) {
         if (!this.PaintCurrent(app)) { return; }
         int generation = bindingGeneration;
         List<Control> prepared = this.controls;
-        for (int i = 0; i < prepared.Count; i = i + 1) {
-            Control c = prepared[i];
-            if (c != null && c.visible) { c.RenderTree(app); }
-            if (generation != bindingGeneration || prepared != this.controls || !this.PaintCurrent(app)) { return; }
+        Canvas dst = app.canvas;
+        if (dst == null || !this.CanCacheGpuLayer(app)) {
+            this.InvalidateCache();
+            this.PaintDirect(app, generation, prepared);
+            return;
         }
+
+        int cw = dst.Width();
+        int ch = dst.Height();
+        int rx = this.BoundsX(app);
+        int ry = this.BoundsY(app);
+        int rw = this.BoundsWidth(app);
+        int rh = this.BoundsHeight(app);
+        if (cw <= 0 || ch <= 0 || rw <= 0 || rh <= 0) {
+            this.InvalidateCache();
+            this.PaintDirect(app, generation, prepared);
+            return;
+        }
+
+        int layoutEp = GuiHostState.LayoutEpoch();
+        int attrEp = GuiHostState.AttributedLayoutEpoch();
+        int paintSer = app.Damage != null ? app.Damage.PaintSerial() : 0;
+        int ruleSig = app.CurrentStyleRuleSig();
+        int dpi = app.dpiScale;
+        Control hov = (app.lastHoveredControl != null && this.ContainsControl(app.lastHoveredControl))
+            ? app.lastHoveredControl : null;
+        Control rawPrs = app.capturedPointerControl != null ? app.capturedPointerControl : app.pointerDownTarget;
+        Control prs = (rawPrs != null && this.ContainsControl(rawPrs)) ? rawPrs : null;
+        Control foc = this.FindInputFocus(app);
+
+        bool sameState = this.hasState
+            && layoutEp == this.lastLayoutEpoch
+            && attrEp == this.lastAttrEpoch
+            && paintSer == this.lastPaintSerial
+            && ruleSig == this.lastRuleSig
+            && dpi == this.lastDpiScale
+            && hov == this.lastHover
+            && prs == this.lastPress
+            && foc == this.lastFocus
+            && cw == this.lastCanvasW
+            && ch == this.lastCanvasH
+            && rx == this.lastBoundsX
+            && ry == this.lastBoundsY
+            && rw == this.lastBoundsW
+            && rh == this.lastBoundsH
+            && generation == this.lastBindGen;
+
+        if (!sameState) {
+            this.hasState = true;
+            this.lastLayoutEpoch = layoutEp;
+            this.lastAttrEpoch = attrEp;
+            this.lastPaintSerial = paintSer;
+            this.lastRuleSig = ruleSig;
+            this.lastDpiScale = dpi;
+            this.lastHover = hov;
+            this.lastPress = prs;
+            this.lastFocus = foc;
+            this.lastCanvasW = cw;
+            this.lastCanvasH = ch;
+            this.lastBoundsX = rx;
+            this.lastBoundsY = ry;
+            this.lastBoundsW = rw;
+            this.lastBoundsH = rh;
+            this.lastBindGen = generation;
+            this.cacheValid = false;
+            this.cleanStreak = 1;
+            this.PaintDirect(app, generation, prepared);
+            return;
+        }
+
+        if (this.cacheValid && this.cacheCanvas != null
+            && this.cacheCanvas.Width() == cw && this.cacheCanvas.Height() == ch) {
+            dst.CompositeSurface(this.cacheCanvas, 0, 0, cw, ch, 1000);
+            return;
+        }
+
+        this.cleanStreak = this.cleanStreak + 1;
+        bool isPartial = app.Damage != null && app.Damage.partialFrame;
+        if (this.cleanStreak < 2 || isPartial) {
+            this.PaintDirect(app, generation, prepared);
+            return;
+        }
+
+        if (this.cacheCanvas == null) {
+            this.cacheCanvas = new Canvas(cw, ch);
+        } else if (this.cacheCanvas.Width() != cw || this.cacheCanvas.Height() != ch) {
+            if (!this.cacheCanvas.Resize(cw, ch)) {
+                Canvas old = this.cacheCanvas;
+                this.cacheCanvas = new Canvas(cw, ch);
+                old.Destroy();
+            }
+        }
+
+        this.cacheCanvas.ResetTransform();
+        this.cacheCanvas.ResetClip();
+        this.cacheCanvas.Clear(0);
+        app.canvas = this.cacheCanvas;
+        bool aborted = false;
+        try {
+            for (int i = 0; i < prepared.Count; i = i + 1) {
+                Control c = prepared[i];
+                if (c != null && c.visible) { c.RenderTree(app); }
+                if (generation != bindingGeneration || prepared != this.controls || !this.PaintCurrent(app)) {
+                    aborted = true;
+                    break;
+                }
+            }
+        } finally {
+            app.canvas = dst;
+        }
+
+        if (aborted || (app.Anim != null && app.Anim.animRequestCount > 0)) {
+            this.cacheValid = false;
+            this.PaintDirect(app, generation, prepared);
+            return;
+        }
+
+        this.cacheValid = true;
+        dst.CompositeSurface(this.cacheCanvas, 0, 0, cw, ch, 1000);
     }
 
     bool PaintCurrent(App app) {

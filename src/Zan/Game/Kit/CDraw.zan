@@ -327,6 +327,30 @@ public class CDraw {
                      Argb(ca, cr, cg, cb), MapW(t));
     }
 
+    public static void FillTriangle(Canvas c, int x0, int y0, int x1, int y1, int x2, int y2, int color) {
+        if (c == null || color == 0 || (color & 0xFF000000) == 0) { return; }
+        c.FillTriangle(
+            MapX(x0 + originX), MapY(y0 + originY),
+            MapX(x1 + originX), MapY(y1 + originY),
+            MapX(x2 + originX), MapY(y2 + originY),
+            color);
+    }
+
+    public static void FillQuad(Canvas c, int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, int color) {
+        if (c == null || color == 0 || (color & 0xFF000000) == 0) { return; }
+        c.FillQuad(
+            MapX(x0 + originX), MapY(y0 + originY),
+            MapX(x1 + originX), MapY(y1 + originY),
+            MapX(x2 + originX), MapY(y2 + originY),
+            MapX(x3 + originX), MapY(y3 + originY),
+            color);
+    }
+
+    public static void FillDiamond(Canvas c, int cx, int cy, int rad, int color) {
+        if (c == null || rad <= 0 || color == 0 || (color & 0xFF000000) == 0) { return; }
+        c.FillDiamond(MapX(cx + originX), MapY(cy + originY), MapW(rad), color);
+    }
+
     public static bool PointIn(int px, int py, int x, int y, int w, int h) {
         return px >= x && px < x + w && py >= y && py < y + h;
     }

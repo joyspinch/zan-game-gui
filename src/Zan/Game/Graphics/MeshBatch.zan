@@ -23,6 +23,16 @@ public class MeshBatch {
     List<string> texKeys;
     Dict<string, int> texLookup;
     int lastTexKey;
+    int lastTintArgb;
+    Vector128 lastTintVec;
+    bool hasLastTint;
+    nint sortBuf;
+    int[] groupNext;
+    int[] groupHead;
+    int[] groupMesh;
+    int[] groupTex;
+    int[] groupCount;
+    Dict<long, int> groupLookup;
 
     private MeshBatch() {
         this.buf = 0;
@@ -31,6 +41,9 @@ public class MeshBatch {
         this.texKeys = new List<string>();
         this.texLookup = new Dict<string, int>();
         this.lastTexKey = -1;
+        this.lastTintArgb = 0;
+        this.hasLastTint = false;
+        this.sortBuf = 0;
     }
 
     // 分配可容纳 capInstances 个实例的批缓冲。
@@ -70,19 +83,50 @@ public class MeshBatch {
 
     private int GetOrAddTexture(string texture) {
         if (texture == null) { texture = ""; }
+        int n = this.texKeys.Count;
         int texId = this.lastTexKey;
-        if (texId >= 0 && texId < this.texKeys.Count && this.texKeys[texId] == texture) {
+        if (texId >= 0 && texId < n && (object)this.texKeys[texId] == (object)texture) {
+            return texId;
+        }
+        if (n <= 8) {
+            for (int i = 0; i < n; i = i + 1) {
+                if ((object)this.texKeys[i] == (object)texture) {
+                    this.lastTexKey = i;
+                    return i;
+                }
+            }
+        }
+        if (texId >= 0 && texId < n && this.texKeys[texId] == texture) {
             return texId;
         }
         if (this.texLookup.TryGetValue(texture, out texId)) {
             this.lastTexKey = texId;
             return texId;
         }
-        texId = this.texKeys.Count;
+        texId = n;
         this.texKeys.Add(texture);
         this.texLookup.Add(texture, texId);
         this.lastTexKey = texId;
         return texId;
+    }
+
+    private Vector128 ResolveTintVec(int tintArgb) {
+        if (tintArgb == -1) {
+            return Vector128.Create(1.0f);
+        }
+        if (this.hasLastTint && tintArgb == this.lastTintArgb) {
+            return this.lastTintVec;
+        }
+        Vector128 v = Vector128.Create(
+            (float)((tintArgb >> 16) & 255) * 0.0039215686f,
+            (float)((tintArgb >> 8) & 255) * 0.0039215686f,
+            (float)(tintArgb & 255) * 0.0039215686f,
+            (float)((tintArgb >> 24) & 255) * 0.0039215686f
+        );
+        this.lastTintArgb = tintArgb;
+        this.lastTintVec = v;
+        this.hasLastTint = true;
+        return v;
     }
 
     // 装一个实例。缓冲满时静默丢弃（容量在 Create 时定）。
@@ -90,55 +134,135 @@ public class MeshBatch {
     // 采用 128 位 SIMD 流水线直接写入 NativeMemory 缓冲，彻底规避逐元素标量拷贝与 Span 开销。
     public void Add(int mesh, string texture, float[] mvpColumnMajor,
                     int tintArgb) {
-        if (this.count >= this.capInstances) { return; }
+        int idx = this.count;
+        if (idx >= this.capInstances) { return; }
         if (mvpColumnMajor == null || mvpColumnMajor.Length < 16) { return; }
-        nint p = this.buf + (nint)(this.count * 80);
+        nint p = this.buf + (nint)(idx * 80);
         Vector128.Store(p, Vector128.Load(mvpColumnMajor, 0));
         Vector128.Store(p + (nint)16, Vector128.Load(mvpColumnMajor, 4));
         Vector128.Store(p + (nint)32, Vector128.Load(mvpColumnMajor, 8));
         Vector128.Store(p + (nint)48, Vector128.Load(mvpColumnMajor, 12));
-        if (tintArgb == -1) {
-            Vector128.Store(p + (nint)64, Vector128.Create(1.0f));
-        } else {
-            Vector128.Store(p + (nint)64, Vector128.Create(
-                (float)((tintArgb >> 16) & 255) * 0.0039215686f,
-                (float)((tintArgb >> 8) & 255) * 0.0039215686f,
-                (float)(tintArgb & 255) * 0.0039215686f,
-                (float)((tintArgb >> 24) & 255) * 0.0039215686f
-            ));
-        }
-        int texId = GetOrAddTexture(texture);
-        this.meshIds[this.count] = mesh;
-        this.texIds[this.count] = texId;
-        this.count = this.count + 1;
+        Vector128.Store(p + (nint)64, this.ResolveTintVec(tintArgb));
+        int texId = this.GetOrAddTexture(texture);
+        this.meshIds[idx] = mesh;
+        this.texIds[idx] = texId;
+        this.count = idx + 1;
     }
 
     // 装一个实例（Mat4 直通重载，原位转置写入原生缓冲，彻底消除逐实例 float[16] 临时数组分配）。
     public void Add(int mesh, string texture, Mat4 mvp, int tintArgb) {
-        if (this.count >= this.capInstances || mvp.IsZero()) { return; }
-        nint p = this.buf + (nint)(this.count * 80);
+        int idx = this.count;
+        if (idx >= this.capInstances || mvp.IsZero()) { return; }
+        nint p = this.buf + (nint)(idx * 80);
         mvp.ToColumnMajorPtr(p);
-        if (tintArgb == -1) {
-            Vector128.Store(p + (nint)64, Vector128.Create(1.0f));
-        } else {
-            Vector128.Store(p + (nint)64, Vector128.Create(
-                (float)((tintArgb >> 16) & 255) * 0.0039215686f,
-                (float)((tintArgb >> 8) & 255) * 0.0039215686f,
-                (float)(tintArgb & 255) * 0.0039215686f,
-                (float)((tintArgb >> 24) & 255) * 0.0039215686f
-            ));
+        Vector128.Store(p + (nint)64, this.ResolveTintVec(tintArgb));
+        int texId = this.GetOrAddTexture(texture);
+        this.meshIds[idx] = mesh;
+        this.texIds[idx] = texId;
+        this.count = idx + 1;
+    }
+
+    // 检查本批是否存在非连续的同键分组（如 A, B, A）；全连续时返回 false 走零额外开销快路径。
+    private bool HasRunBreaks(bool byTex) {
+        if (this.count <= 2) { return false; }
+        int prevMesh = this.meshIds[0];
+        int prevTex = byTex ? this.texIds[0] : 0;
+        for (int i = 1; i < this.count; i = i + 1) {
+            int m = this.meshIds[i];
+            int t = byTex ? this.texIds[i] : 0;
+            if (m != prevMesh || t != prevTex) {
+                if (this.groupLookup == null) { this.groupLookup = new Dict<long, int>(); }
+                this.groupLookup.Clear();
+                long prevKey = ((long)prevMesh << 32) | (uint)prevTex;
+                this.groupLookup.Add(prevKey, 1);
+                for (int k = i; k < this.count; k = k + 1) {
+                    int km = this.meshIds[k];
+                    int kt = byTex ? this.texIds[k] : 0;
+                    if (km == prevMesh && kt == prevTex) { continue; }
+                    long key = ((long)km << 32) | (uint)kt;
+                    int dummy = 0;
+                    if (this.groupLookup.TryGetValue(key, out dummy)) {
+                        return true;
+                    }
+                    this.groupLookup.Add(key, 1);
+                    prevMesh = km;
+                    prevTex = kt;
+                }
+                return false;
+            }
         }
-        int texId = GetOrAddTexture(texture);
-        this.meshIds[this.count] = mesh;
-        this.texIds[this.count] = texId;
-        this.count = this.count + 1;
+        return false;
+    }
+
+    // 将乱序实例按 (mesh, tex)（或仅 mesh）桶聚合成连续段，保持组内相对顺序，零堆分配。
+    private int BuildBuckets(bool byTex) {
+        if (this.sortBuf == 0) {
+            this.sortBuf = NativeMemory.Alloc((long)this.capInstances * 80L);
+            this.groupNext = new int[this.capInstances];
+            this.groupHead = new int[this.capInstances];
+            this.groupMesh = new int[this.capInstances];
+            this.groupTex = new int[this.capInstances];
+            this.groupCount = new int[this.capInstances];
+        }
+        if (this.groupLookup == null) { this.groupLookup = new Dict<long, int>(); }
+        this.groupLookup.Clear();
+        int numGroups = 0;
+        for (int i = this.count - 1; i >= 0; i = i - 1) {
+            int m = this.meshIds[i];
+            int t = byTex ? this.texIds[i] : 0;
+            long key = ((long)m << 32) | (uint)t;
+            int g = 0;
+            if (!this.groupLookup.TryGetValue(key, out g)) {
+                g = numGroups;
+                numGroups = numGroups + 1;
+                this.groupLookup.Add(key, g);
+                this.groupMesh[g] = m;
+                this.groupTex[g] = t;
+                this.groupHead[g] = -1;
+                this.groupCount[g] = 0;
+            }
+            this.groupNext[i] = this.groupHead[g];
+            this.groupHead[g] = i;
+            this.groupCount[g] = this.groupCount[g] + 1;
+        }
+        int dst = 0;
+        for (int g = numGroups - 1; g >= 0; g = g - 1) {
+            int idx = this.groupHead[g];
+            while (idx >= 0) {
+                NativeMemory.Copy(this.sortBuf + (nint)((long)dst * 80L),
+                                  this.buf + (nint)((long)idx * 80L), 80);
+                dst = dst + 1;
+                idx = this.groupNext[idx];
+            }
+        }
+        return numGroups;
     }
 
     // 整批提交到画布（旧式 MVP 实例路径，向后兼容）：
-    // Begin → 按 (mesh, texture) 连段分组提交 → End。
+    // Begin → 按 (mesh, texture) 连段分组提交（乱序自动桶合并）→ End。
     public int Draw(Canvas c) {
         if (this.count <= 0) { return 0; }
         if (c.DrawMesh3DBatchBegin() != 1) { return 0; }
+        if (this.HasRunBreaks(true)) {
+            int numGroups = this.BuildBuckets(true);
+            int dst = 0;
+            for (int g = numGroups - 1; g >= 0; g = g - 1) {
+                int mesh = this.groupMesh[g];
+                int texId = this.groupTex[g];
+                int run = this.groupCount[g];
+                int offset = 0;
+                while (run > 0) {
+                    int chunk = run > 16384 ? 16384 : run;
+                    c.DrawMesh3DBatch(mesh, this.texKeys[texId],
+                                      this.sortBuf + (nint)((long)(dst + offset) * 80L), chunk);
+                    offset = offset + chunk;
+                    run = run - chunk;
+                }
+                dst = dst + this.groupCount[g];
+            }
+            c.DrawMesh3DBatchEnd();
+            return 1;
+        }
         int i = 0;
         while (i < this.count) {
             int mesh = this.meshIds[i];
@@ -170,6 +294,26 @@ public class MeshBatch {
     public int DrawLit(Canvas c, Mat4 vp) {
         if (this.count <= 0 || vp.IsZero()) { return 0; }
         if (c.DrawMesh3DBatchBegin() != 1) { return 0; }
+        if (this.HasRunBreaks(true)) {
+            int numGroups = this.BuildBuckets(true);
+            int dst = 0;
+            for (int g = numGroups - 1; g >= 0; g = g - 1) {
+                int mesh = this.groupMesh[g];
+                int texId = this.groupTex[g];
+                int run = this.groupCount[g];
+                int offset = 0;
+                while (run > 0) {
+                    int chunk = run > 16384 ? 16384 : run;
+                    c.DrawMesh3DBatchLit(mesh, this.texKeys[texId], vp,
+                                         this.sortBuf + (nint)((long)(dst + offset) * 80L), chunk);
+                    offset = offset + chunk;
+                    run = run - chunk;
+                }
+                dst = dst + this.groupCount[g];
+            }
+            c.DrawMesh3DBatchEnd();
+            return 1;
+        }
         int i = 0;
         while (i < this.count) {
             int mesh = this.meshIds[i];
@@ -195,9 +339,26 @@ public class MeshBatch {
     }
 
     // 批量阴影投射提交（在 ShadowBegin..ShadowEnd 间调用）：
-    // 每实例装填的是世界 Model 矩阵，按 meshId 连段一次提交最多 4096 个实例。
+    // 每实例装填的是世界 Model 矩阵，按 meshId 连段或桶合并一次提交最多 16384 个实例。
     public int DrawShadow(Canvas c) {
         if (this.count <= 0) { return 0; }
+        if (this.HasRunBreaks(false)) {
+            int numGroups = this.BuildBuckets(false);
+            int dst = 0;
+            for (int g = numGroups - 1; g >= 0; g = g - 1) {
+                int mesh = this.groupMesh[g];
+                int run = this.groupCount[g];
+                int offset = 0;
+                while (run > 0) {
+                    int chunk = run > 16384 ? 16384 : run;
+                    c.ShadowDrawBatch(mesh, this.sortBuf + (nint)((long)(dst + offset) * 80L), chunk);
+                    offset = offset + chunk;
+                    run = run - chunk;
+                }
+                dst = dst + this.groupCount[g];
+            }
+            return 1;
+        }
         int i = 0;
         while (i < this.count) {
             int mesh = this.meshIds[i];
@@ -224,9 +385,19 @@ public class MeshBatch {
             NativeMemory.Free(this.buf);
             this.buf = 0;
         }
+        if (this.sortBuf != 0) {
+            NativeMemory.Free(this.sortBuf);
+            this.sortBuf = 0;
+        }
         this.capInstances = 0;
         this.count = 0;
         this.meshIds = null;
         this.texIds = null;
+        this.groupNext = null;
+        this.groupHead = null;
+        this.groupMesh = null;
+        this.groupTex = null;
+        this.groupCount = null;
+        this.groupLookup = null;
     }
 }

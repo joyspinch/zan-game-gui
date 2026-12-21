@@ -176,6 +176,7 @@ internal static class GameGpuState {
     public static uint MatVersion = 1u;
     public static uint ShadowVersion = 1u;
     public static uint VfxVersion = 1u;
+    public static uint PostVersion = 1u;
     private static uint vfxEvalVfxVer = 0u;
     private static uint vfxEvalLightVer = 0u;
     private static bool vfxEvalActive = false;
@@ -1060,50 +1061,67 @@ internal static class GameGpuState {
     // ---- PostProcess Setters ----
 
     public static void SetColorGrade3D(float sat, float con, float tr, float tg, float tb) {
-        ColorSat = sat >= 0.0f ? sat : 0.0f;
-        ColorCon = con >= 0.0f ? con : 0.0f;
-        ColorTintR = tr >= 0.0f ? tr : 0.0f;
-        ColorTintG = tg >= 0.0f ? tg : 0.0f;
-        ColorTintB = tb >= 0.0f ? tb : 0.0f;
+        float ns = sat >= 0.0f ? sat : 0.0f;
+        float nc = con >= 0.0f ? con : 0.0f;
+        float nr = tr >= 0.0f ? tr : 0.0f;
+        float ng = tg >= 0.0f ? tg : 0.0f;
+        float nb = tb >= 0.0f ? tb : 0.0f;
+        if (ColorSat == ns && ColorCon == nc && ColorTintR == nr && ColorTintG == ng && ColorTintB == nb) { return; }
+        ColorSat = ns; ColorCon = nc; ColorTintR = nr; ColorTintG = ng; ColorTintB = nb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostLens3D(float fxaa, float chromatic) {
         if (fxaa < 0.0f) { fxaa = 0.0f; } if (fxaa > 1.0f) { fxaa = 1.0f; }
         if (chromatic < 0.0f) { chromatic = 0.0f; } if (chromatic > 0.1f) { chromatic = 0.1f; }
+        if (PostFxaa == fxaa && PostChromatic == chromatic) { return; }
         PostFxaa = fxaa; PostChromatic = chromatic;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostFilm3D(float sharpen, float grain, float seed) {
         if (sharpen < 0.0f) { sharpen = 0.0f; } if (sharpen > 2.0f) { sharpen = 2.0f; }
         if (grain < 0.0f) { grain = 0.0f; } if (grain > 0.5f) { grain = 0.5f; }
+        if (PostSharpen == sharpen && PostGrain == grain && PostGrainSeed == seed) { return; }
         PostSharpen = sharpen; PostGrain = grain; PostGrainSeed = seed;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostCinema3D(float letterbox, float amp, float freq, float phase) {
         if (letterbox < 0.0f) { letterbox = 0.0f; } if (letterbox > 0.45f) { letterbox = 0.45f; }
         if (amp < 0.0f) { amp = 0.0f; } if (amp > 0.08f) { amp = 0.08f; }
-        PostLetterbox = letterbox; PostDistortAmp = amp;
-        PostDistortFreq = freq > 0.001f ? freq : 16.0f; PostDistortPhase = phase;
+        float nf = freq > 0.001f ? freq : 16.0f;
+        if (PostLetterbox == letterbox && PostDistortAmp == amp && PostDistortFreq == nf && PostDistortPhase == phase) { return; }
+        PostLetterbox = letterbox; PostDistortAmp = amp; PostDistortFreq = nf; PostDistortPhase = phase;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostRadialBlur3D(float str, float cx, float cy) {
         if (str < 0.0f) { str = 0.0f; } if (str > 0.15f) { str = 0.15f; }
         if (cx < 0.0f) { cx = 0.0f; } if (cx > 1.0f) { cx = 1.0f; }
         if (cy < 0.0f) { cy = 0.0f; } if (cy > 1.0f) { cy = 1.0f; }
+        if (PostRadialStr == str && PostRadialCx == cx && PostRadialCy == cy) { return; }
         PostRadialStr = str; PostRadialCx = cx; PostRadialCy = cy;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostPixelate3D(float pxSize, float posterize) {
         if (pxSize < 0.0f) { pxSize = 0.0f; } if (pxSize > 64.0f) { pxSize = 64.0f; }
         if (posterize < 0.0f) { posterize = 0.0f; } if (posterize > 64.0f) { posterize = 64.0f; }
+        if (PostPixelSize == pxSize && PostPosterize == posterize) { return; }
         PostPixelSize = pxSize; PostPosterize = posterize;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostDuotone3D(float str, float dr, float dg, float db, float lr, float lg, float lb) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        PostDuoDarkR = dr > 0.0f ? dr : 0.0f; PostDuoDarkG = dg > 0.0f ? dg : 0.0f; PostDuoDarkB = db > 0.0f ? db : 0.0f;
-        PostDuoStr = str;
-        PostDuoLightR = lr > 0.0f ? lr : 0.0f; PostDuoLightG = lg > 0.0f ? lg : 0.0f; PostDuoLightB = lb > 0.0f ? lb : 0.0f;
+        float ndr = dr > 0.0f ? dr : 0.0f; float ndg = dg > 0.0f ? dg : 0.0f; float ndb = db > 0.0f ? db : 0.0f;
+        float nlr = lr > 0.0f ? lr : 0.0f; float nlg = lg > 0.0f ? lg : 0.0f; float nlb = lb > 0.0f ? lb : 0.0f;
+        if (PostDuoStr == str && PostDuoDarkR == ndr && PostDuoDarkG == ndg && PostDuoDarkB == ndb
+            && PostDuoLightR == nlr && PostDuoLightG == nlg && PostDuoLightB == nlb) { return; }
+        PostDuoDarkR = ndr; PostDuoDarkG = ndg; PostDuoDarkB = ndb; PostDuoStr = str;
+        PostDuoLightR = nlr; PostDuoLightG = nlg; PostDuoLightB = nlb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostCrtScanline3D(float intensity, float count, float curvature, float glowBoost) {
@@ -1111,107 +1129,147 @@ internal static class GameGpuState {
         if (count < 2.0f) { count = 64.0f; }
         if (curvature < 0.0f) { curvature = 0.0f; } if (curvature > 0.5f) { curvature = 0.5f; }
         if (glowBoost < 0.1f) { glowBoost = 1.0f; }
+        if (PostCrtInt == intensity && PostCrtCount == count && PostCrtCurve == curvature && PostCrtGlow == glowBoost) { return; }
         PostCrtInt = intensity; PostCrtCount = count; PostCrtCurve = curvature; PostCrtGlow = glowBoost;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostEdgeOutline3D(float str, float thresh, float r, float g, float b) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (thresh < 0.02f) { thresh = 0.02f; } if (thresh > 1.0f) { thresh = 1.0f; }
+        float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
+        if (PostOutlineStr == str && PostOutlineThresh == thresh && PostOutlineR == nr && PostOutlineG == ng && PostOutlineB == nb) { return; }
         PostOutlineStr = str; PostOutlineThresh = thresh;
-        PostOutlineR = r > 0.0f ? r : 0.0f; PostOutlineG = g > 0.0f ? g : 0.0f; PostOutlineB = b > 0.0f ? b : 0.0f;
+        PostOutlineR = nr; PostOutlineG = ng; PostOutlineB = nb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostThermalHeat3D(float str, float sens, float cold) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (sens < 0.1f) { sens = 0.1f; } if (sens > 5.0f) { sens = 5.0f; }
         if (cold < -0.5f) { cold = -0.5f; } if (cold > 0.5f) { cold = 0.5f; }
+        if (PostThermalStr == str && PostThermalSens == sens && PostThermalCold == cold) { return; }
         PostThermalStr = str; PostThermalSens = sens; PostThermalCold = cold;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostScreenTintFlash3D(float edge, float flash, float r, float g, float b) {
         if (edge < 0.0f) { edge = 0.0f; } if (edge > 1.0f) { edge = 1.0f; }
         if (flash < 0.0f) { flash = 0.0f; } if (flash > 1.0f) { flash = 1.0f; }
+        float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
+        if (PostFlashEdge == edge && PostFlashStr == flash && PostFlashR == nr && PostFlashG == ng && PostFlashB == nb) { return; }
         PostFlashEdge = edge; PostFlashStr = flash;
-        PostFlashR = r > 0.0f ? r : 0.0f; PostFlashG = g > 0.0f ? g : 0.0f; PostFlashB = b > 0.0f ? b : 0.0f;
+        PostFlashR = nr; PostFlashG = ng; PostFlashB = nb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostNightVision3D(float str, float gain, float noise, float seed) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (gain < 0.25f) { gain = 0.25f; } if (gain > 8.0f) { gain = 8.0f; }
         if (noise < 0.0f) { noise = 0.0f; } if (noise > 0.5f) { noise = 0.5f; }
+        if (PostNvStr == str && PostNvGain == gain && PostNvNoise == noise && PostNvSeed == seed) { return; }
         PostNvStr = str; PostNvGain = gain; PostNvNoise = noise; PostNvSeed = seed;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostHalftoneComic3D(float str, float dotScale, float con) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (dotScale < 2.0f) { dotScale = 2.0f; } if (dotScale > 32.0f) { dotScale = 32.0f; }
         if (con < 0.25f) { con = 0.25f; } if (con > 3.0f) { con = 3.0f; }
+        if (PostHalftoneStr == str && PostHalftoneScale == dotScale && PostHalftoneCon == con) { return; }
         PostHalftoneStr = str; PostHalftoneScale = dotScale; PostHalftoneCon = con;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostGlitchRgb3D(float intensity, float slices, float seed) {
         if (intensity < 0.0f) { intensity = 0.0f; } if (intensity > 1.0f) { intensity = 1.0f; }
         if (slices < 4.0f) { slices = 4.0f; } if (slices > 128.0f) { slices = 128.0f; }
+        if (PostGlitchInt == intensity && PostGlitchSlices == slices && PostGlitchSeed == seed) { return; }
         PostGlitchInt = intensity; PostGlitchSlices = slices; PostGlitchSeed = seed;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostTiltShift3D(float str, float focusY, float focusBand) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (focusY < 0.0f) { focusY = 0.0f; } if (focusY > 1.0f) { focusY = 1.0f; }
         if (focusBand < 0.02f) { focusBand = 0.02f; } if (focusBand > 0.45f) { focusBand = 0.45f; }
+        if (PostTiltStr == str && PostTiltY == focusY && PostTiltBand == focusBand) { return; }
         PostTiltStr = str; PostTiltY = focusY; PostTiltBand = focusBand;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostVignetteFrost3D(float intensity, float radius, float r, float g, float b) {
         if (intensity < 0.0f) { intensity = 0.0f; } if (intensity > 1.0f) { intensity = 1.0f; }
         if (radius < 0.15f) { radius = 0.15f; } if (radius > 0.95f) { radius = 0.95f; }
+        float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
+        if (PostFrostInt == intensity && PostFrostRad == radius && PostFrostR == nr && PostFrostG == ng && PostFrostB == nb) { return; }
         PostFrostInt = intensity; PostFrostRad = radius;
-        PostFrostR = r > 0.0f ? r : 0.0f; PostFrostG = g > 0.0f ? g : 0.0f; PostFrostB = b > 0.0f ? b : 0.0f;
+        PostFrostR = nr; PostFrostG = ng; PostFrostB = nb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostSepiaVintage3D(float str, float scratch, float seed) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (scratch < 0.0f) { scratch = 0.0f; } if (scratch > 1.0f) { scratch = 1.0f; }
+        if (PostSepiaStr == str && PostSepiaScratch == scratch && PostSepiaSeed == seed) { return; }
         PostSepiaStr = str; PostSepiaScratch = scratch; PostSepiaSeed = seed;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostSunBloomStreak3D(float str, float thresh, float r, float g, float b) {
         if (str < 0.0f) { str = 0.0f; } if (str > 3.0f) { str = 3.0f; }
         if (thresh < 0.0f) { thresh = 0.0f; } if (thresh > 2.0f) { thresh = 2.0f; }
+        float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
+        if (PostStreakStr == str && PostStreakThresh == thresh && PostStreakR == nr && PostStreakG == ng && PostStreakB == nb) { return; }
         PostStreakStr = str; PostStreakThresh = thresh;
-        PostStreakR = r > 0.0f ? r : 0.0f; PostStreakG = g > 0.0f ? g : 0.0f; PostStreakB = b > 0.0f ? b : 0.0f;
+        PostStreakR = nr; PostStreakG = ng; PostStreakB = nb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostSplitTone3D(float str, float bal, float sr, float sg, float sb, float hr, float hg, float hb) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (bal < -1.0f) { bal = -1.0f; } if (bal > 1.0f) { bal = 1.0f; }
+        float nsr = sr > 0.0f ? sr : 0.0f; float nsg = sg > 0.0f ? sg : 0.0f; float nsb = sb > 0.0f ? sb : 0.0f;
+        float nhr = hr > 0.0f ? hr : 0.0f; float nhg = hg > 0.0f ? hg : 0.0f; float nhb = hb > 0.0f ? hb : 0.0f;
+        if (PostSplitStr == str && PostSplitBal == bal
+            && PostSplitShR == nsr && PostSplitShG == nsg && PostSplitShB == nsb
+            && PostSplitHiR == nhr && PostSplitHiG == nhg && PostSplitHiB == nhb) { return; }
         PostSplitStr = str; PostSplitBal = bal;
-        PostSplitShR = sr > 0.0f ? sr : 0.0f; PostSplitShG = sg > 0.0f ? sg : 0.0f; PostSplitShB = sb > 0.0f ? sb : 0.0f;
-        PostSplitHiR = hr > 0.0f ? hr : 0.0f; PostSplitHiG = hg > 0.0f ? hg : 0.0f; PostSplitHiB = hb > 0.0f ? hb : 0.0f;
+        PostSplitShR = nsr; PostSplitShG = nsg; PostSplitShB = nsb;
+        PostSplitHiR = nhr; PostSplitHiG = nhg; PostSplitHiB = nhb;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostOilPaint3D(float str, float radius) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (radius < 1.0f) { radius = 1.0f; } if (radius > 4.0f) { radius = 4.0f; }
+        if (PostOilStr == str && PostOilRad == radius) { return; }
         PostOilStr = str; PostOilRad = radius;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostScopeEdgeBlur3D(float str, float clearRadius) {
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
         if (clearRadius < 0.1f) { clearRadius = 0.1f; } if (clearRadius > 1.0f) { clearRadius = 1.0f; }
+        if (PostScopeStr == str && PostScopeClear == clearRadius) { return; }
         PostScopeStr = str; PostScopeClear = clearRadius;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostDaltonize3D(float mode, float str) {
         if (mode < 0.0f) { mode = 0.0f; } if (mode > 3.0f) { mode = 3.0f; }
         if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
+        if (PostDaltonMode == mode && PostDaltonStr == str) { return; }
         PostDaltonMode = mode; PostDaltonStr = str;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostLensDistort3D(float k1, float zoom) {
         if (k1 < -0.6f) { k1 = -0.6f; } if (k1 > 0.6f) { k1 = 0.6f; }
         if (zoom < 0.5f) { zoom = 0.5f; } if (zoom > 1.5f) { zoom = 1.5f; }
+        if (PostLensK1 == k1 && PostLensZoom == zoom) { return; }
         PostLensK1 = k1; PostLensZoom = zoom;
+        PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostGodRays3D(float str, float decay, float lx, float ly) {
@@ -1219,6 +1277,8 @@ internal static class GameGpuState {
         if (decay < 0.70f) { decay = 0.70f; } if (decay > 0.99f) { decay = 0.99f; }
         if (lx < 0.0f) { lx = 0.0f; } if (lx > 1.0f) { lx = 1.0f; }
         if (ly < 0.0f) { ly = 0.0f; } if (ly > 1.0f) { ly = 1.0f; }
+        if (PostGodStr == str && PostGodDecay == decay && PostGodLx == lx && PostGodLy == ly) { return; }
         PostGodStr = str; PostGodDecay = decay; PostGodLx = lx; PostGodLy = ly;
+        PostVersion = PostVersion + 1u;
     }
 }
