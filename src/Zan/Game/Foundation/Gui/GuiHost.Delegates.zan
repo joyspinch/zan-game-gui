@@ -1,0 +1,64 @@
+using System;
+using Zan.Gui.Graphics;
+
+namespace Zan.Game.Foundation.Gui;
+
+internal class DelegateGuiHostLoop : IGuiHostLoop {
+    private Action<GuiHost> onStart;
+    private Action<GuiHost, int> onFixed;
+    private Action<GuiHost, int> onUpdate;
+    private Action<GuiHost, Canvas, double> onRender;
+    private Action<GuiHost> onStop;
+
+    public DelegateGuiHostLoop(
+        Action<GuiHost> onStart,
+        Action<GuiHost, int> onFixed,
+        Action<GuiHost, int> onUpdate,
+        Action<GuiHost, Canvas, double> onRender,
+        Action<GuiHost> onStop
+    ) {
+        this.onStart = onStart;
+        this.onFixed = onFixed;
+        this.onUpdate = onUpdate;
+        this.onRender = onRender;
+        this.onStop = onStop;
+    }
+
+    public void Start(GuiHost host) {
+        if (this.onStart != null) { this.onStart(host); }
+    }
+
+    public void Event(GuiHost host, int kind, int code) {
+    }
+
+    public void FixedUpdate(GuiHost host, int stepMs) {
+        if (this.onFixed != null) { this.onFixed(host, stepMs); }
+    }
+
+    public void Update(GuiHost host, int deltaMs) {
+        if (this.onUpdate != null) { this.onUpdate(host, deltaMs); }
+    }
+
+    public void Render(GuiHost host, Canvas canvas, double alpha) {
+        if (this.onRender != null) { this.onRender(host, canvas, alpha); }
+    }
+
+    public void Stop(GuiHost host) {
+        if (this.onStop != null) { this.onStop(host); }
+    }
+}
+
+public partial class GuiHost {
+    // 零仪式感委托主循环入口：免声明 IGuiHostLoop 实现类即可直接驱动帧循环。
+    public bool Run(Action<GuiHost, int> onUpdate, Action<GuiHost, Canvas, double> onRender) {
+        return this.Run(new DelegateGuiHostLoop(null, null, onUpdate, onRender, null));
+    }
+
+    public bool Run(
+        Action<GuiHost, int> onFixedUpdate,
+        Action<GuiHost, int> onUpdate,
+        Action<GuiHost, Canvas, double> onRender
+    ) {
+        return this.Run(new DelegateGuiHostLoop(null, onFixedUpdate, onUpdate, onRender, null));
+    }
+}

@@ -21,7 +21,7 @@ namespace Zan.Game.Foundation.Gui;
 // 窗口、事件泵与呈现全部由 Zan.Gui 的原生
 // 外壳承担（Windows GDI / Linux X11 / macOS / OHOS / Android
 // NativeActivity+GL）。
-public class GuiHost {
+public partial class GuiHost {
     public string title;
     public int logicalWidth;
     public int logicalHeight;
