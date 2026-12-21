@@ -120,8 +120,16 @@ public class DebugConsole {
 
     public void Log(string text, int color) {
         if (maxLogs <= 0) { return; }
-        if (logs.Count >= maxLogs && logs.Count > 0) {
-            logs.RemoveAt(0);
+        int n = logs.Count;
+        if (n >= maxLogs && n > 0) {
+            ConsoleLogEntry recycled = logs[0];
+            for (int i = 1; i < n; i = i + 1) {
+                logs[i - 1] = logs[i];
+            }
+            recycled.text = text;
+            recycled.color = color;
+            logs[n - 1] = recycled;
+            return;
         }
         logs.Add(new ConsoleLogEntry(text, color));
     }
