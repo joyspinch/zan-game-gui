@@ -261,12 +261,6 @@ public class SpriteBatch : IDisposable {
         }
     }
 
-    private static int ClampByte(int v) {
-        if (v < 0) { return 0; }
-        if (v > 255) { return 255; }
-        return v;
-    }
-
     // 批量绘制实心矩形。
     public void DrawRect(int x, int y, int w, int h, int color) {
         int idx = this.count;
@@ -304,7 +298,7 @@ public class SpriteBatch : IDisposable {
             this.culledCount = this.culledCount + 1;
             return;
         }
-        int ca = ClampByte(a);
+        int ca = DetMath.Clamp(a, 0, 255);
         if (this.globalAlpha < 255) {
             ca = (ca * this.globalAlpha) >> 8;
         }
@@ -316,9 +310,9 @@ public class SpriteBatch : IDisposable {
         this.cmdX[idx] = cx;
         this.cmdY[idx] = cy;
         this.cmdW[idx] = rad;
-        this.cmdR[idx] = ClampByte(r);
-        this.cmdG[idx] = ClampByte(g);
-        this.cmdB[idx] = ClampByte(b);
+        this.cmdR[idx] = DetMath.Clamp(r, 0, 255);
+        this.cmdG[idx] = DetMath.Clamp(g, 0, 255);
+        this.cmdB[idx] = DetMath.Clamp(b, 0, 255);
         this.cmdA[idx] = ca;
         this.count = idx + 1;
         this.ballCount = this.ballCount + 1;
@@ -332,7 +326,7 @@ public class SpriteBatch : IDisposable {
             this.culledCount = this.culledCount + 1;
             return;
         }
-        int ca = ClampByte(a);
+        int ca = DetMath.Clamp(a, 0, 255);
         if (this.globalAlpha < 255) {
             ca = (ca * this.globalAlpha) >> 8;
         }
@@ -344,9 +338,9 @@ public class SpriteBatch : IDisposable {
         this.cmdX[idx] = cx;
         this.cmdY[idx] = cy;
         this.cmdW[idx] = rad;
-        this.cmdR[idx] = ClampByte(r);
-        this.cmdG[idx] = ClampByte(g);
-        this.cmdB[idx] = ClampByte(b);
+        this.cmdR[idx] = DetMath.Clamp(r, 0, 255);
+        this.cmdG[idx] = DetMath.Clamp(g, 0, 255);
+        this.cmdB[idx] = DetMath.Clamp(b, 0, 255);
         this.cmdA[idx] = ca;
         this.count = idx + 1;
         this.glowCount = this.glowCount + 1;
