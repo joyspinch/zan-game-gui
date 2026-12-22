@@ -253,8 +253,7 @@ public class Renderer3D {
         if (plan != null) { plan.LodBias = budget.LodBias > 0.05f ? budget.LodBias : 1.0f; }
         // 纹理流送预算：辅助贴图（法线 / ORM / 自发光）按档位降采样解码，取 MaxTextureDim/4 ∈ [128, 1024]
         int aux = budget.MaxTextureDim / 4;
-        if (aux < 128) { aux = 128; }
-        if (aux > 1024) { aux = 1024; }
+        aux = Math.Clamp(aux, 128, 1024);
         GameGpuResources.AuxTexMaxDim = aux;
     }
 
@@ -862,8 +861,7 @@ public class Renderer3D {
         float maxD = this.CsmMaxDistance > 10.0f ? this.CsmMaxDistance : 120.0f;
         if (cam.FarPlane > nearD + 1.0f && maxD > cam.FarPlane) { maxD = cam.FarPlane; }
         float lam = this.CsmLambda;
-        if (lam < 0.0f) { lam = 0.0f; }
-        if (lam > 1.0f) { lam = 1.0f; }
+        lam = Math.Clamp(lam, 0.0f, 1.0f);
 
         float prevSplit = nearD;
         float distBack = this.ShadowDistance > 1.0f ? this.ShadowDistance : 20.0f;

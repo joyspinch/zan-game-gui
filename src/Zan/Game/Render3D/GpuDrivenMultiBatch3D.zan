@@ -316,11 +316,7 @@ public sealed class GpuDrivenMultiBatch3D {
             for (int k = bStart; k < bEnd; k = k + 1) {
                 int i = this.cpuSortedIndices[k];
                 nint rec = this.stagingRecords96 + (nint)((long)i * (long)GameGpuMdi.RecordStrideBytes);
-                float cx = NativeMemory.At<float>(rec + (nint)80, 0L);
-                float cy = NativeMemory.At<float>(rec + (nint)84, 0L);
-                float cz = NativeMemory.At<float>(rec + (nint)88, 0L);
-                float rad = NativeMemory.At<float>(rec + (nint)92, 0L);
-                if (rad <= 0.0f || !frustum.ContainsSphere(cx, cy, cz, rad)) { continue; }
+                if (!GpuDrivenBatch3D.IsRecord96Visible(rec, frustum)) { continue; }
                 NativeMemory.Copy(this.cpuChunk80 + (nint)((long)chunk * 80L), rec, 80L);
                 chunk = chunk + 1;
                 visTotal = visTotal + 1;
@@ -364,12 +360,12 @@ public sealed class GpuDrivenMultiBatch3D {
         this.hasGpuResident = false;
         this.uploadedInstanceCount = 0;
         this.uploadedMeshCount = 0;
-        if (this.stagingRecords96 != (nint)0) { NativeMemory.Free(this.stagingRecords96); this.stagingRecords96 = (nint)0; }
-        if (this.stagingSlotsU32 != (nint)0) { NativeMemory.Free(this.stagingSlotsU32); this.stagingSlotsU32 = (nint)0; }
-        if (this.cmdTemplate != (nint)0) { NativeMemory.Free(this.cmdTemplate); this.cmdTemplate = (nint)0; }
-        if (this.vpScratch != (nint)0) { NativeMemory.Free(this.vpScratch); this.vpScratch = (nint)0; }
-        if (this.planesScratch != (nint)0) { NativeMemory.Free(this.planesScratch); this.planesScratch = (nint)0; }
-        if (this.cpuChunk80 != (nint)0) { NativeMemory.Free(this.cpuChunk80); this.cpuChunk80 = (nint)0; }
+        GpuDrivenBatch3D.FreePtr(ref this.stagingRecords96);
+        GpuDrivenBatch3D.FreePtr(ref this.stagingSlotsU32);
+        GpuDrivenBatch3D.FreePtr(ref this.cmdTemplate);
+        GpuDrivenBatch3D.FreePtr(ref this.vpScratch);
+        GpuDrivenBatch3D.FreePtr(ref this.planesScratch);
+        GpuDrivenBatch3D.FreePtr(ref this.cpuChunk80);
     }
 
     public void Dispose() { this.Dispose(null); }

@@ -276,10 +276,6 @@ internal static class GameGpuState {
     public static uint ScaledTex;
     public static bool DiscardDepthOnEnd;
 
-    // 2D 精灵注册表
-    private static List<string> sprites;
-    private static Dictionary<string, int> spriteMap;
-
     // For non-VFX draws, only ambient and directional diffuse terms may remain.
     internal static bool IsDiffuseOnly() {
         if (FloatBuf == 0 || ShadowReady || PbrOn != 0 || PointCount != 0 || SpotCount != 0 || HemiOn != 0
@@ -326,8 +322,6 @@ internal static class GameGpuState {
         InvalidateGlCache();
         TexCache = new TexCacheEntry[TexCacheCap];
         for (int i = 0; i < TexCacheCap; i = i + 1) { TexCache[i] = new TexCacheEntry(); }
-        sprites = new List<string>();
-        spriteMap = new Dictionary<string, int>();
     }
 
     private static void WriteIdentity(Span<float> f, int baseIdx) {
@@ -349,18 +343,6 @@ internal static class GameGpuState {
         CurDepthWrite = -1;
         CurCull = -1;
         ShadowCurProg = 0u;
-    }
-
-    // ---- 2D 精灵烘焙与批量提交 ----
-
-    public static int SpriteHandle(string key) { return Zan.Game.Graphics.GameSpriteTable.SpriteHandle(key); }
-
-    public static int BakeSprite(string key, int surfaceId, int x, int y, int width, int height) {
-        return Zan.Game.Graphics.GameSpriteTable.BakeSprite(key, surfaceId, x, y, width, height);
-    }
-
-    public static void SpriteBatch(int surfaceId, int handle, nint quads, int count) {
-        Zan.Game.Graphics.GameSpriteTable.SpriteBatch(surfaceId, handle, quads, count);
     }
 
     // ---- 核心 3D 状态 Setter（全量 compare-before-write 维护脏版本号）----
@@ -425,10 +407,8 @@ internal static class GameGpuState {
 
     public static void SetMaterial3D(float metallic, float roughness, float emR, float emG, float emB) {
         EnsureInit();
-        if (metallic < 0.0f) { metallic = 0.0f; }
-        if (metallic > 1.0f) { metallic = 1.0f; }
-        if (roughness < 0.05f) { roughness = 0.05f; }
-        if (roughness > 1.0f) { roughness = 1.0f; }
+        metallic = Math.Clamp(metallic, 0.0f, 1.0f);
+        roughness = Math.Clamp(roughness, 0.05f, 1.0f);
         Span<float> em = new Span<float>(FloatBuf + OffEmissive, 3);
         if (MatMetallic == metallic && MatRoughness == roughness
             && em[0] == emR && em[1] == emG && em[2] == emB) { return; }
@@ -615,8 +595,7 @@ internal static class GameGpuState {
             MatVersion = MatVersion + 1u;
             return;
         }
-        if (aoStrength < 0.0f) { aoStrength = 0.0f; }
-        if (aoStrength > 1.0f) { aoStrength = 1.0f; }
+        aoStrength = Math.Clamp(aoStrength, 0.0f, 1.0f);
         if (AoStrength == aoStrength && OrmKey == ormTexture) { return; }
         OrmKey = ormTexture;
         AoStrength = aoStrength;
@@ -624,8 +603,7 @@ internal static class GameGpuState {
     }
 
     public static void SetAlphaCutoff3D(float cutoff) {
-        if (cutoff <= 0.0f) { cutoff = 0.0f; }
-        else if (cutoff > 1.0f) { cutoff = 1.0f; }
+        cutoff = Math.Clamp(cutoff, 0.0f, 1.0f);
         if (AlphaCutoff == cutoff) { return; }
         AlphaCutoff = cutoff;
         MatVersion = MatVersion + 1u;
@@ -658,8 +636,7 @@ internal static class GameGpuState {
 
     public static void SetHeightFog3D(int enabled, float baseY, float falloff, float maxDens, float r, float g, float b) {
         float p1 = falloff > 0.001f ? falloff : 0.001f;
-        if (maxDens < 0.0f) { maxDens = 0.0f; }
-        if (maxDens > 1.0f) { maxDens = 1.0f; }
+        maxDens = Math.Clamp(maxDens, 0.0f, 1.0f);
         float p3 = enabled != 0 ? 1.0f : 0.0f;
         float cr = r > 0.0f ? r : 0.0f;
         float cg = g > 0.0f ? g : 0.0f;
@@ -683,18 +660,15 @@ internal static class GameGpuState {
 
     public static void SetToonShading3D(float bands, float specStep) {
         float nb = bands >= 2.0f ? bands : 0.0f;
-        if (specStep < 0.05f) { specStep = 0.05f; }
-        if (specStep > 0.98f) { specStep = 0.98f; }
+        specStep = Math.Clamp(specStep, 0.05f, 0.98f);
         if (ToonBands == nb && ToonSpecStep == specStep) { return; }
         ToonBands = nb; ToonSpecStep = specStep;
         VfxVersion = VfxVersion + 1u;
     }
 
     public static void SetDissolve3D(float threshold, float edgeWidth, float r, float g, float b) {
-        if (threshold < 0.0f) { threshold = 0.0f; }
-        if (threshold > 1.2f) { threshold = 1.2f; }
-        if (edgeWidth < 0.0f) { edgeWidth = 0.0f; }
-        if (edgeWidth > 0.5f) { edgeWidth = 0.5f; }
+        threshold = Math.Clamp(threshold, 0.0f, 1.2f);
+        edgeWidth = Math.Clamp(edgeWidth, 0.0f, 0.5f);
         float er = r > 0.0f ? r : 0.0f; float eg = g > 0.0f ? g : 0.0f; float eb = b > 0.0f ? b : 0.0f;
         if (DissolveThresh == threshold && DissolveEdgeW == edgeWidth
             && DissolveR == er && DissolveG == eg && DissolveB == eb) { return; }
@@ -714,8 +688,7 @@ internal static class GameGpuState {
 
     public static void SetHitFlash3D(float r, float g, float b, float amount) {
         float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
-        if (amount < 0.0f) { amount = 0.0f; }
-        if (amount > 1.0f) { amount = 1.0f; }
+        amount = Math.Clamp(amount, 0.0f, 1.0f);
         if (HitFlashR == nr && HitFlashG == ng && HitFlashB == nb && HitFlashAmt == amount) { return; }
         HitFlashR = nr; HitFlashG = ng; HitFlashB = nb; HitFlashAmt = amount;
         VfxVersion = VfxVersion + 1u;
@@ -724,8 +697,7 @@ internal static class GameGpuState {
     public static void SetHoloScan3D(int enabled, float freq, float phase, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = freq > 0.001f ? freq : 12.0f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 2.0f) { strength = 2.0f; }
+        strength = Math.Clamp(strength, 0.0f, 2.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (HoloOn == p0 && HoloFreq == p1 && HoloPhase == phase && HoloStr == strength
             && HoloR == cr && HoloG == cg && HoloB == cb) { return; }
@@ -736,12 +708,9 @@ internal static class GameGpuState {
 
     public static void SetTopCover3D(int enabled, float threshold, float sharpness, float amount, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (threshold < -1.0f) { threshold = -1.0f; }
-        if (threshold > 1.0f) { threshold = 1.0f; }
-        if (sharpness < 0.01f) { sharpness = 0.01f; }
-        if (sharpness > 1.0f) { sharpness = 1.0f; }
-        if (amount < 0.0f) { amount = 0.0f; }
-        if (amount > 1.0f) { amount = 1.0f; }
+        threshold = Math.Clamp(threshold, -1.0f, 1.0f);
+        sharpness = Math.Clamp(sharpness, 0.01f, 1.0f);
+        amount = Math.Clamp(amount, 0.0f, 1.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (TopCoverOn == p0 && TopCoverThresh == threshold && TopCoverSharp == sharpness
             && TopCoverAmt == amount && TopCoverR == cr && TopCoverG == cg && TopCoverB == cb) { return; }
@@ -775,10 +744,8 @@ internal static class GameGpuState {
     public static void SetWorldGrid3D(int enabled, float cellSize, float lineWidth, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = cellSize > 0.05f ? cellSize : 1.0f;
-        if (lineWidth < 0.005f) { lineWidth = 0.005f; }
-        if (lineWidth > 0.45f) { lineWidth = 0.45f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 1.0f) { strength = 1.0f; }
+        lineWidth = Math.Clamp(lineWidth, 0.005f, 0.45f);
+        strength = Math.Clamp(strength, 0.0f, 1.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (WorldGridOn == p0 && WorldGridCell == p1 && WorldGridLine == lineWidth
             && WorldGridStr == strength && WorldGridR == cr && WorldGridG == cg && WorldGridB == cb) { return; }
@@ -790,8 +757,7 @@ internal static class GameGpuState {
     public static void SetWaterCaustics3D(int enabled, float scale, float phase, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = scale > 0.1f ? scale : 1.0f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 2.0f) { strength = 2.0f; }
+        strength = Math.Clamp(strength, 0.0f, 2.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (CausticsOn == p0 && CausticsScale == p1 && CausticsPhase == phase
             && CausticsStr == strength && CausticsR == cr && CausticsG == cg && CausticsB == cb) { return; }
@@ -803,10 +769,8 @@ internal static class GameGpuState {
     public static void SetIceFrost3D(int enabled, float scale, float glintStr, float fresnelPow, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = scale > 0.2f ? scale : 2.0f;
-        if (glintStr < 0.0f) { glintStr = 0.0f; }
-        if (glintStr > 2.0f) { glintStr = 2.0f; }
-        if (fresnelPow < 0.5f) { fresnelPow = 0.5f; }
-        if (fresnelPow > 8.0f) { fresnelPow = 8.0f; }
+        glintStr = Math.Clamp(glintStr, 0.0f, 2.0f);
+        fresnelPow = Math.Clamp(fresnelPow, 0.5f, 8.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (IceOn == p0 && IceScale == p1 && IceGlint == glintStr && IceFresnel == fresnelPow
             && IceR == cr && IceG == cg && IceB == cb) { return; }
@@ -818,10 +782,8 @@ internal static class GameGpuState {
     public static void SetLavaCrust3D(int enabled, float scale, float phase, float crackWidth, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = scale > 0.2f ? scale : 1.5f;
-        if (crackWidth < 0.02f) { crackWidth = 0.02f; }
-        if (crackWidth > 0.6f) { crackWidth = 0.6f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        crackWidth = Math.Clamp(crackWidth, 0.02f, 0.6f);
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (LavaOn == p0 && LavaScale == p1 && LavaPhase == phase && LavaCrack == crackWidth
             && LavaR == cr && LavaG == cg && LavaB == cb && LavaStr == strength) { return; }
@@ -832,10 +794,8 @@ internal static class GameGpuState {
 
     public static void SetIridescence3D(int enabled, float filmThick, float phaseShift, float strength) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (filmThick < 0.5f) { filmThick = 0.5f; }
-        if (filmThick > 6.0f) { filmThick = 6.0f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 2.0f) { strength = 2.0f; }
+        filmThick = Math.Clamp(filmThick, 0.5f, 6.0f);
+        strength = Math.Clamp(strength, 0.0f, 2.0f);
         if (IridOn == p0 && IridThick == filmThick && IridPhase == phaseShift && IridStr == strength) { return; }
         IridOn = p0; IridThick = filmThick; IridPhase = phaseShift; IridStr = strength;
         VfxVersion = VfxVersion + 1u;
@@ -845,8 +805,7 @@ internal static class GameGpuState {
         float nr = radius > 0.05f ? radius : 0.05f;
         float s0 = enabled != 0 ? 1.0f : 0.0f;
         float s1 = ringWidth > 0.05f ? ringWidth : 0.05f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (SonarOx == ox && SonarOy == oy && SonarOz == oz && SonarRadius == nr
             && SonarOn == s0 && SonarWidth == s1 && SonarStr == strength
@@ -860,10 +819,8 @@ internal static class GameGpuState {
     public static void SetForceFieldHex3D(int enabled, float scale, float phase, float edgeWidth, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = scale > 0.25f ? scale : 2.0f;
-        if (edgeWidth < 0.02f) { edgeWidth = 0.02f; }
-        if (edgeWidth > 0.35f) { edgeWidth = 0.35f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        edgeWidth = Math.Clamp(edgeWidth, 0.02f, 0.35f);
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (ForceOn == p0 && ForceScale == p1 && ForcePhase == phase && ForceEdge == edgeWidth
             && ForceR == cr && ForceG == cg && ForceB == cb && ForceStr == strength) { return; }
@@ -875,8 +832,7 @@ internal static class GameGpuState {
     public static void SetRainRipples3D(int enabled, float scale, float phase, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = scale > 0.25f ? scale : 2.0f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (RainOn == p0 && RainScale == p1 && RainPhase == phase && RainStr == strength
             && RainR == cr && RainG == cg && RainB == cb) { return; }
@@ -887,10 +843,8 @@ internal static class GameGpuState {
 
     public static void SetXraySilhouette3D(int enabled, float power, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (power < 0.5f) { power = 0.5f; }
-        if (power > 8.0f) { power = 8.0f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        power = Math.Clamp(power, 0.5f, 8.0f);
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (XrayOn == p0 && XrayPow == power && XrayStr == strength
             && XrayR == cr && XrayG == cg && XrayB == cb) { return; }
@@ -901,8 +855,7 @@ internal static class GameGpuState {
 
     public static void SetPortalVortex3D(int enabled, float swirlTurns, float phase, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (PortalOn == p0 && PortalTurns == swirlTurns && PortalPhase == phase
             && PortalStr == strength && PortalR == cr && PortalG == cg && PortalB == cb) { return; }
@@ -914,10 +867,8 @@ internal static class GameGpuState {
     public static void SetBlueprintWire3D(int enabled, float gridDensity, float lineWidth, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = gridDensity > 0.25f ? gridDensity : 2.0f;
-        if (lineWidth < 0.01f) { lineWidth = 0.01f; }
-        if (lineWidth > 0.25f) { lineWidth = 0.25f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        lineWidth = Math.Clamp(lineWidth, 0.01f, 0.25f);
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (BlueprintOn == p0 && BlueprintDens == p1 && BlueprintLine == lineWidth
             && BlueprintStr == strength && BlueprintR == cr && BlueprintG == cg && BlueprintB == cb) { return; }
@@ -929,8 +880,7 @@ internal static class GameGpuState {
     public static void SetHeatHazeShimmer3D(int enabled, float freq, float phase, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = freq > 0.5f ? freq : 4.0f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (HeatOn == p0 && HeatFreq == p1 && HeatPhase == phase && HeatStr == strength
             && HeatR == cr && HeatG == cg && HeatB == cb) { return; }
@@ -941,10 +891,8 @@ internal static class GameGpuState {
 
     public static void SetPixelDitherFade3D(int enabled, float opacity, float pixelScale) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (opacity < 0.0f) { opacity = 0.0f; }
-        if (opacity > 1.0f) { opacity = 1.0f; }
-        if (pixelScale < 1.0f) { pixelScale = 1.0f; }
-        if (pixelScale > 8.0f) { pixelScale = 8.0f; }
+        opacity = Math.Clamp(opacity, 0.0f, 1.0f);
+        pixelScale = Math.Clamp(pixelScale, 1.0f, 8.0f);
         if (DitherOn == p0 && DitherOpacity == opacity && DitherScale == pixelScale) { return; }
         DitherOn = p0; DitherOpacity = opacity; DitherScale = pixelScale;
         VfxVersion = VfxVersion + 1u;
@@ -953,8 +901,7 @@ internal static class GameGpuState {
     public static void SetCrosshatchInk3D(int enabled, float density, float inkStrength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = density > 2.0f ? density : 8.0f;
-        if (inkStrength < 0.0f) { inkStrength = 0.0f; }
-        if (inkStrength > 1.0f) { inkStrength = 1.0f; }
+        inkStrength = Math.Clamp(inkStrength, 0.0f, 1.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (HatchOn == p0 && HatchDens == p1 && HatchStr == inkStrength
             && HatchR == cr && HatchG == cg && HatchB == cb) { return; }
@@ -966,10 +913,8 @@ internal static class GameGpuState {
     public static void SetAnisoBrushed3D(int enabled, float grainFreq, float anisotropy, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
         float p1 = grainFreq > 1.0f ? grainFreq : 12.0f;
-        if (anisotropy < 2.0f) { anisotropy = 2.0f; }
-        if (anisotropy > 64.0f) { anisotropy = 64.0f; }
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        anisotropy = Math.Clamp(anisotropy, 2.0f, 64.0f);
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (AnisoOn == p0 && AnisoFreq == p1 && AnisoVal == anisotropy && AnisoStr == strength
             && AnisoR == cr && AnisoG == cg && AnisoB == cb) { return; }
@@ -980,11 +925,9 @@ internal static class GameGpuState {
 
     public static void SetVelvetSheen3D(int enabled, float roughness, float weaveFreq, float strength, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (roughness < 0.12f) { roughness = 0.12f; }
-        if (roughness > 1.0f) { roughness = 1.0f; }
+        roughness = Math.Clamp(roughness, 0.12f, 1.0f);
         float p2 = weaveFreq > 2.0f ? weaveFreq : 16.0f;
-        if (strength < 0.0f) { strength = 0.0f; }
-        if (strength > 3.0f) { strength = 3.0f; }
+        strength = Math.Clamp(strength, 0.0f, 3.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (VelvetOn == p0 && VelvetRough == roughness && VelvetWeave == p2 && VelvetStr == strength
             && VelvetR == cr && VelvetG == cg && VelvetB == cb) { return; }
@@ -995,12 +938,9 @@ internal static class GameGpuState {
 
     public static void SetSubsurfaceWrap3D(int enabled, float wrap, float translucency, float power, float r, float g, float b) {
         float p0 = enabled != 0 ? 1.0f : 0.0f;
-        if (wrap < 0.0f) { wrap = 0.0f; }
-        if (wrap > 1.0f) { wrap = 1.0f; }
-        if (translucency < 0.0f) { translucency = 0.0f; }
-        if (translucency > 2.0f) { translucency = 2.0f; }
-        if (power < 1.0f) { power = 1.0f; }
-        if (power > 8.0f) { power = 8.0f; }
+        wrap = Math.Clamp(wrap, 0.0f, 1.0f);
+        translucency = Math.Clamp(translucency, 0.0f, 2.0f);
+        power = Math.Clamp(power, 1.0f, 8.0f);
         float cr = r > 0.0f ? r : 0.0f; float cg = g > 0.0f ? g : 0.0f; float cb = b > 0.0f ? b : 0.0f;
         if (SssOn == p0 && SssWrap == wrap && SssTrans == translucency && SssPow == power
             && SssR == cr && SssG == cg && SssB == cb) { return; }
@@ -1023,24 +963,24 @@ internal static class GameGpuState {
     }
 
     public static void SetPostLens3D(float fxaa, float chromatic) {
-        if (fxaa < 0.0f) { fxaa = 0.0f; } if (fxaa > 1.0f) { fxaa = 1.0f; }
-        if (chromatic < 0.0f) { chromatic = 0.0f; } if (chromatic > 0.1f) { chromatic = 0.1f; }
+        fxaa = Math.Clamp(fxaa, 0.0f, 1.0f);
+        chromatic = Math.Clamp(chromatic, 0.0f, 0.1f);
         if (PostFxaa == fxaa && PostChromatic == chromatic) { return; }
         PostFxaa = fxaa; PostChromatic = chromatic;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostFilm3D(float sharpen, float grain, float seed) {
-        if (sharpen < 0.0f) { sharpen = 0.0f; } if (sharpen > 2.0f) { sharpen = 2.0f; }
-        if (grain < 0.0f) { grain = 0.0f; } if (grain > 0.5f) { grain = 0.5f; }
+        sharpen = Math.Clamp(sharpen, 0.0f, 2.0f);
+        grain = Math.Clamp(grain, 0.0f, 0.5f);
         if (PostSharpen == sharpen && PostGrain == grain && PostGrainSeed == seed) { return; }
         PostSharpen = sharpen; PostGrain = grain; PostGrainSeed = seed;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostCinema3D(float letterbox, float amp, float freq, float phase) {
-        if (letterbox < 0.0f) { letterbox = 0.0f; } if (letterbox > 0.45f) { letterbox = 0.45f; }
-        if (amp < 0.0f) { amp = 0.0f; } if (amp > 0.08f) { amp = 0.08f; }
+        letterbox = Math.Clamp(letterbox, 0.0f, 0.45f);
+        amp = Math.Clamp(amp, 0.0f, 0.08f);
         float nf = freq > 0.001f ? freq : 16.0f;
         if (PostLetterbox == letterbox && PostDistortAmp == amp && PostDistortFreq == nf && PostDistortPhase == phase) { return; }
         PostLetterbox = letterbox; PostDistortAmp = amp; PostDistortFreq = nf; PostDistortPhase = phase;
@@ -1048,24 +988,24 @@ internal static class GameGpuState {
     }
 
     public static void SetPostRadialBlur3D(float str, float cx, float cy) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 0.15f) { str = 0.15f; }
-        if (cx < 0.0f) { cx = 0.0f; } if (cx > 1.0f) { cx = 1.0f; }
-        if (cy < 0.0f) { cy = 0.0f; } if (cy > 1.0f) { cy = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 0.15f);
+        cx = Math.Clamp(cx, 0.0f, 1.0f);
+        cy = Math.Clamp(cy, 0.0f, 1.0f);
         if (PostRadialStr == str && PostRadialCx == cx && PostRadialCy == cy) { return; }
         PostRadialStr = str; PostRadialCx = cx; PostRadialCy = cy;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostPixelate3D(float pxSize, float posterize) {
-        if (pxSize < 0.0f) { pxSize = 0.0f; } if (pxSize > 64.0f) { pxSize = 64.0f; }
-        if (posterize < 0.0f) { posterize = 0.0f; } if (posterize > 64.0f) { posterize = 64.0f; }
+        pxSize = Math.Clamp(pxSize, 0.0f, 64.0f);
+        posterize = Math.Clamp(posterize, 0.0f, 64.0f);
         if (PostPixelSize == pxSize && PostPosterize == posterize) { return; }
         PostPixelSize = pxSize; PostPosterize = posterize;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostDuotone3D(float str, float dr, float dg, float db, float lr, float lg, float lb) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
         float ndr = dr > 0.0f ? dr : 0.0f; float ndg = dg > 0.0f ? dg : 0.0f; float ndb = db > 0.0f ? db : 0.0f;
         float nlr = lr > 0.0f ? lr : 0.0f; float nlg = lg > 0.0f ? lg : 0.0f; float nlb = lb > 0.0f ? lb : 0.0f;
         if (PostDuoStr == str && PostDuoDarkR == ndr && PostDuoDarkG == ndg && PostDuoDarkB == ndb
@@ -1076,9 +1016,9 @@ internal static class GameGpuState {
     }
 
     public static void SetPostCrtScanline3D(float intensity, float count, float curvature, float glowBoost) {
-        if (intensity < 0.0f) { intensity = 0.0f; } if (intensity > 0.95f) { intensity = 0.95f; }
+        intensity = Math.Clamp(intensity, 0.0f, 0.95f);
         if (count < 2.0f) { count = 64.0f; }
-        if (curvature < 0.0f) { curvature = 0.0f; } if (curvature > 0.5f) { curvature = 0.5f; }
+        curvature = Math.Clamp(curvature, 0.0f, 0.5f);
         if (glowBoost < 0.1f) { glowBoost = 1.0f; }
         if (PostCrtInt == intensity && PostCrtCount == count && PostCrtCurve == curvature && PostCrtGlow == glowBoost) { return; }
         PostCrtInt = intensity; PostCrtCount = count; PostCrtCurve = curvature; PostCrtGlow = glowBoost;
@@ -1086,8 +1026,8 @@ internal static class GameGpuState {
     }
 
     public static void SetPostEdgeOutline3D(float str, float thresh, float r, float g, float b) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (thresh < 0.02f) { thresh = 0.02f; } if (thresh > 1.0f) { thresh = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        thresh = Math.Clamp(thresh, 0.02f, 1.0f);
         float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
         if (PostOutlineStr == str && PostOutlineThresh == thresh && PostOutlineR == nr && PostOutlineG == ng && PostOutlineB == nb) { return; }
         PostOutlineStr = str; PostOutlineThresh = thresh;
@@ -1096,17 +1036,17 @@ internal static class GameGpuState {
     }
 
     public static void SetPostThermalHeat3D(float str, float sens, float cold) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (sens < 0.1f) { sens = 0.1f; } if (sens > 5.0f) { sens = 5.0f; }
-        if (cold < -0.5f) { cold = -0.5f; } if (cold > 0.5f) { cold = 0.5f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        sens = Math.Clamp(sens, 0.1f, 5.0f);
+        cold = Math.Clamp(cold, -0.5f, 0.5f);
         if (PostThermalStr == str && PostThermalSens == sens && PostThermalCold == cold) { return; }
         PostThermalStr = str; PostThermalSens = sens; PostThermalCold = cold;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostScreenTintFlash3D(float edge, float flash, float r, float g, float b) {
-        if (edge < 0.0f) { edge = 0.0f; } if (edge > 1.0f) { edge = 1.0f; }
-        if (flash < 0.0f) { flash = 0.0f; } if (flash > 1.0f) { flash = 1.0f; }
+        edge = Math.Clamp(edge, 0.0f, 1.0f);
+        flash = Math.Clamp(flash, 0.0f, 1.0f);
         float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
         if (PostFlashEdge == edge && PostFlashStr == flash && PostFlashR == nr && PostFlashG == ng && PostFlashB == nb) { return; }
         PostFlashEdge = edge; PostFlashStr = flash;
@@ -1115,43 +1055,43 @@ internal static class GameGpuState {
     }
 
     public static void SetPostNightVision3D(float str, float gain, float noise, float seed) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (gain < 0.25f) { gain = 0.25f; } if (gain > 8.0f) { gain = 8.0f; }
-        if (noise < 0.0f) { noise = 0.0f; } if (noise > 0.5f) { noise = 0.5f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        gain = Math.Clamp(gain, 0.25f, 8.0f);
+        noise = Math.Clamp(noise, 0.0f, 0.5f);
         if (PostNvStr == str && PostNvGain == gain && PostNvNoise == noise && PostNvSeed == seed) { return; }
         PostNvStr = str; PostNvGain = gain; PostNvNoise = noise; PostNvSeed = seed;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostHalftoneComic3D(float str, float dotScale, float con) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (dotScale < 2.0f) { dotScale = 2.0f; } if (dotScale > 32.0f) { dotScale = 32.0f; }
-        if (con < 0.25f) { con = 0.25f; } if (con > 3.0f) { con = 3.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        dotScale = Math.Clamp(dotScale, 2.0f, 32.0f);
+        con = Math.Clamp(con, 0.25f, 3.0f);
         if (PostHalftoneStr == str && PostHalftoneScale == dotScale && PostHalftoneCon == con) { return; }
         PostHalftoneStr = str; PostHalftoneScale = dotScale; PostHalftoneCon = con;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostGlitchRgb3D(float intensity, float slices, float seed) {
-        if (intensity < 0.0f) { intensity = 0.0f; } if (intensity > 1.0f) { intensity = 1.0f; }
-        if (slices < 4.0f) { slices = 4.0f; } if (slices > 128.0f) { slices = 128.0f; }
+        intensity = Math.Clamp(intensity, 0.0f, 1.0f);
+        slices = Math.Clamp(slices, 4.0f, 128.0f);
         if (PostGlitchInt == intensity && PostGlitchSlices == slices && PostGlitchSeed == seed) { return; }
         PostGlitchInt = intensity; PostGlitchSlices = slices; PostGlitchSeed = seed;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostTiltShift3D(float str, float focusY, float focusBand) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (focusY < 0.0f) { focusY = 0.0f; } if (focusY > 1.0f) { focusY = 1.0f; }
-        if (focusBand < 0.02f) { focusBand = 0.02f; } if (focusBand > 0.45f) { focusBand = 0.45f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        focusY = Math.Clamp(focusY, 0.0f, 1.0f);
+        focusBand = Math.Clamp(focusBand, 0.02f, 0.45f);
         if (PostTiltStr == str && PostTiltY == focusY && PostTiltBand == focusBand) { return; }
         PostTiltStr = str; PostTiltY = focusY; PostTiltBand = focusBand;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostVignetteFrost3D(float intensity, float radius, float r, float g, float b) {
-        if (intensity < 0.0f) { intensity = 0.0f; } if (intensity > 1.0f) { intensity = 1.0f; }
-        if (radius < 0.15f) { radius = 0.15f; } if (radius > 0.95f) { radius = 0.95f; }
+        intensity = Math.Clamp(intensity, 0.0f, 1.0f);
+        radius = Math.Clamp(radius, 0.15f, 0.95f);
         float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
         if (PostFrostInt == intensity && PostFrostRad == radius && PostFrostR == nr && PostFrostG == ng && PostFrostB == nb) { return; }
         PostFrostInt = intensity; PostFrostRad = radius;
@@ -1160,16 +1100,16 @@ internal static class GameGpuState {
     }
 
     public static void SetPostSepiaVintage3D(float str, float scratch, float seed) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (scratch < 0.0f) { scratch = 0.0f; } if (scratch > 1.0f) { scratch = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        scratch = Math.Clamp(scratch, 0.0f, 1.0f);
         if (PostSepiaStr == str && PostSepiaScratch == scratch && PostSepiaSeed == seed) { return; }
         PostSepiaStr = str; PostSepiaScratch = scratch; PostSepiaSeed = seed;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostSunBloomStreak3D(float str, float thresh, float r, float g, float b) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 3.0f) { str = 3.0f; }
-        if (thresh < 0.0f) { thresh = 0.0f; } if (thresh > 2.0f) { thresh = 2.0f; }
+        str = Math.Clamp(str, 0.0f, 3.0f);
+        thresh = Math.Clamp(thresh, 0.0f, 2.0f);
         float nr = r > 0.0f ? r : 0.0f; float ng = g > 0.0f ? g : 0.0f; float nb = b > 0.0f ? b : 0.0f;
         if (PostStreakStr == str && PostStreakThresh == thresh && PostStreakR == nr && PostStreakG == ng && PostStreakB == nb) { return; }
         PostStreakStr = str; PostStreakThresh = thresh;
@@ -1178,8 +1118,8 @@ internal static class GameGpuState {
     }
 
     public static void SetPostSplitTone3D(float str, float bal, float sr, float sg, float sb, float hr, float hg, float hb) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (bal < -1.0f) { bal = -1.0f; } if (bal > 1.0f) { bal = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        bal = Math.Clamp(bal, -1.0f, 1.0f);
         float nsr = sr > 0.0f ? sr : 0.0f; float nsg = sg > 0.0f ? sg : 0.0f; float nsb = sb > 0.0f ? sb : 0.0f;
         float nhr = hr > 0.0f ? hr : 0.0f; float nhg = hg > 0.0f ? hg : 0.0f; float nhb = hb > 0.0f ? hb : 0.0f;
         if (PostSplitStr == str && PostSplitBal == bal
@@ -1192,42 +1132,42 @@ internal static class GameGpuState {
     }
 
     public static void SetPostOilPaint3D(float str, float radius) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (radius < 1.0f) { radius = 1.0f; } if (radius > 4.0f) { radius = 4.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        radius = Math.Clamp(radius, 1.0f, 4.0f);
         if (PostOilStr == str && PostOilRad == radius) { return; }
         PostOilStr = str; PostOilRad = radius;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostScopeEdgeBlur3D(float str, float clearRadius) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
-        if (clearRadius < 0.1f) { clearRadius = 0.1f; } if (clearRadius > 1.0f) { clearRadius = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 1.0f);
+        clearRadius = Math.Clamp(clearRadius, 0.1f, 1.0f);
         if (PostScopeStr == str && PostScopeClear == clearRadius) { return; }
         PostScopeStr = str; PostScopeClear = clearRadius;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostDaltonize3D(float mode, float str) {
-        if (mode < 0.0f) { mode = 0.0f; } if (mode > 3.0f) { mode = 3.0f; }
-        if (str < 0.0f) { str = 0.0f; } if (str > 1.0f) { str = 1.0f; }
+        mode = Math.Clamp(mode, 0.0f, 3.0f);
+        str = Math.Clamp(str, 0.0f, 1.0f);
         if (PostDaltonMode == mode && PostDaltonStr == str) { return; }
         PostDaltonMode = mode; PostDaltonStr = str;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostLensDistort3D(float k1, float zoom) {
-        if (k1 < -0.6f) { k1 = -0.6f; } if (k1 > 0.6f) { k1 = 0.6f; }
-        if (zoom < 0.5f) { zoom = 0.5f; } if (zoom > 1.5f) { zoom = 1.5f; }
+        k1 = Math.Clamp(k1, -0.6f, 0.6f);
+        zoom = Math.Clamp(zoom, 0.5f, 1.5f);
         if (PostLensK1 == k1 && PostLensZoom == zoom) { return; }
         PostLensK1 = k1; PostLensZoom = zoom;
         PostVersion = PostVersion + 1u;
     }
 
     public static void SetPostGodRays3D(float str, float decay, float lx, float ly) {
-        if (str < 0.0f) { str = 0.0f; } if (str > 2.0f) { str = 2.0f; }
-        if (decay < 0.70f) { decay = 0.70f; } if (decay > 0.99f) { decay = 0.99f; }
-        if (lx < 0.0f) { lx = 0.0f; } if (lx > 1.0f) { lx = 1.0f; }
-        if (ly < 0.0f) { ly = 0.0f; } if (ly > 1.0f) { ly = 1.0f; }
+        str = Math.Clamp(str, 0.0f, 2.0f);
+        decay = Math.Clamp(decay, 0.70f, 0.99f);
+        lx = Math.Clamp(lx, 0.0f, 1.0f);
+        ly = Math.Clamp(ly, 0.0f, 1.0f);
         if (PostGodStr == str && PostGodDecay == decay && PostGodLx == lx && PostGodLy == ly) { return; }
         PostGodStr = str; PostGodDecay = decay; PostGodLx = lx; PostGodLy = ly;
         PostVersion = PostVersion + 1u;

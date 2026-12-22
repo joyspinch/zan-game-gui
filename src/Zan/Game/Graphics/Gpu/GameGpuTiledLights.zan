@@ -50,17 +50,10 @@ internal static class GameGpuTiledLights {
         uView = -1; uInvProj = -1; uViewport = -1; uNearFar = -1; uUseDepth = -1;
     }
 
-    private static string ComputeHeader() {
-        if (GuiGlBindings.IsGles) {
-            return "#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
-        }
-        return "#version 430 core\n";
-    }
-
     private static bool EnsureProgram() {
         if (cullProg != 0U) { return true; }
         if (!IsSupported()) { return false; }
-        string src = ComputeHeader()
+        string src = GameGpuShaders.ComputeHeader()
             + "layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;\n"
             + "uniform sampler2D uPointLightTex;\n"
             + "uniform sampler2D uDepthTex;\n"

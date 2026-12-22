@@ -34,17 +34,10 @@ internal static class GameGpuMdi {
         uPlanes = -1; uVp = -1; uHiZEnabled = -1; uHiZTex = -1; uHiZSize = -1; uHiZMipCount = -1;
     }
 
-    private static string ComputeHeader() {
-        if (GuiGlBindings.IsGles) {
-            return "#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
-        }
-        return "#version 430 core\n";
-    }
-
     private static bool EnsureCullProgram() {
         if (mdiCullProg != 0U) { return true; }
         if (!IsSupported()) { return false; }
-        string src = ComputeHeader()
+        string src = GameGpuShaders.ComputeHeader()
             + "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
             + "struct InstanceRecord {\n"
             + "    mat4 model;\n"

@@ -6,6 +6,13 @@ namespace Zan.Game.Graphics.Gpu;
 
 // 全平台 3D 主管线 / 骨骼 / 实例化 / 阴影着色器源码（桌面 GLSL 330 core + 移动/WASM GLSL 300 es）。
 internal static class GameGpuShaders {
+    internal static string ComputeHeader() {
+        if (Zan.Gui.Graphics.Gl.GuiGlBindings.IsGles) {
+            return "#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+        }
+        return "#version 430 core\n";
+    }
+
     public static string GlslHeader(GlApi gl) {
         if (GlBridge.IsGlesVersion(gl)) {
             return "#version 300 es\nprecision highp float;\nprecision highp int;\n#define ZAN_MOBILE_GLES 1\n#define ZAN_HIGHP highp\n";

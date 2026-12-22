@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Zan.Drawing.Imaging;
+using Zan.Drawing.Imaging.Codecs;
 using Zan.Gui.Graphics;
 
 namespace Zan.Game.Graphics;
@@ -43,7 +43,7 @@ internal static class GameSpriteTable {
         if (spriteMap.TryGetValue(key, out existing)) { return existing; }
         if (sprites.Count >= SpriteCap) { return 0; }
         nint px; int w; int h; int stride;
-        if (!ReadNativeBitmap(ImageCodec.View(key), out px, out w, out h, out stride)) { return 0; }
+        if (!ReadNativeBitmap(ImageCacheEngine.Get(key), out px, out w, out h, out stride)) { return 0; }
         sprites.Add(key);
         int handle = sprites.Count;
         spriteMap[key] = handle;
@@ -71,7 +71,7 @@ internal static class GameSpriteTable {
         if (bh > srcH - by) { bh = srcH - by; }
         if (bw <= 0 || bh <= 0) { return 0; }
         nint slice = srcPx + (nint)((by * (long)srcStride + bx) * 4L);
-        if (ImageCodec.RegisterArgb(fullKey, slice, (int)bw, (int)bh, srcStride) <= 0) { return 0; }
+        if (ImageCacheEngine.RegisterArgb(fullKey, slice, (int)bw, (int)bh, srcStride) <= 0) { return 0; }
         if (hasExisting) { return existing; }
         sprites.Add(fullKey);
         int handle = sprites.Count;
@@ -82,7 +82,7 @@ internal static class GameSpriteTable {
     public static void SpriteBatch(int surfaceId, int handle, nint quads, int count) {
         EnsureInit();
         if (quads == (nint)0 || count <= 0 || handle <= 0 || handle > sprites.Count) { return; }
-        nint bmpPtr = ImageCodec.View(sprites[handle - 1]);
+        nint bmpPtr = ImageCacheEngine.Get(sprites[handle - 1]);
         nint px; int w; int h; int stride;
         if (!ReadNativeBitmap(bmpPtr, out px, out w, out h, out stride)) { return; }
         GuiRuntime.BlitPixelsBatch(surfaceId, bmpPtr, quads, count);

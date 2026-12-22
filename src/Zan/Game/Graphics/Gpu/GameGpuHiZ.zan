@@ -64,17 +64,10 @@ internal static class GameGpuHiZ {
         return levels;
     }
 
-    private static string ComputeHeader() {
-        if (GuiGlBindings.IsGles) {
-            return "#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
-        }
-        return "#version 430 core\n";
-    }
-
     private static bool EnsurePrograms() {
         if (progLevel0 != 0U && progReduce != 0U) { return true; }
         if (!IsSupported()) { return false; }
-        string hdr = ComputeHeader();
+        string hdr = GameGpuShaders.ComputeHeader();
         if (progLevel0 == 0U) {
             string src0 = hdr
                 + "layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n"

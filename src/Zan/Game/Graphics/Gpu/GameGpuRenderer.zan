@@ -1039,8 +1039,7 @@ internal static class GameGpuRenderer {
         GameGpuState.EnsureInit();
         if (surfaceId <= 0 || lightVp == 0
             || GameGpuState.ShadowSurface != -1 || GameGpuState.BatchSurface != -1) { return 0; }
-        if (mapSize < 128) { mapSize = 128; }
-        if (mapSize > 2048) { mapSize = 2048; }
+        mapSize = Math.Clamp(mapSize, 128, 2048);
         bool inFrame = GameGpuState.FrameSurface == surfaceId;
         GpuFrameInfo frame;
         if (inFrame) {
@@ -1090,8 +1089,7 @@ internal static class GameGpuRenderer {
         GameGpuState.EnsureInit();
         if (surfaceId <= 0 || vp0 == 0 || vp1 == 0 || vp2 == 0
             || GameGpuState.ShadowSurface != -1 || GameGpuState.BatchSurface != -1) { return 0; }
-        if (cascadeSize < 128) { cascadeSize = 128; }
-        if (cascadeSize > 1024) { cascadeSize = 1024; }
+        cascadeSize = Math.Clamp(cascadeSize, 128, 1024);
         bool inFrame = GameGpuState.FrameSurface == surfaceId;
         GpuFrameInfo frame;
         if (inFrame) {
