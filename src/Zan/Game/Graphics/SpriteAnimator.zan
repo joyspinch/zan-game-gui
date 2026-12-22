@@ -91,9 +91,7 @@ public class SpriteAnimator {
                     if (this.completeAction != null) { this.completeAction(); }
                     return false;
                 }
-            } else {
-                this.currentFrame = next;
-            }
+            } else { this.currentFrame = next; }
         }
         return true;
     }

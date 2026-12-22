@@ -76,9 +76,7 @@ public sealed class GpuDrivenBatch3D {
         get { return this.hasGpuResident && GameGpuDriven.IsSupported(); }
     }
 
-    public static bool IsGpuDrivenSupported() {
-        return GameGpuDriven.IsSupported();
-    }
+    public static bool IsGpuDrivenSupported() { return GameGpuDriven.IsSupported(); }
 
     // 在当前 3D 帧中从已绘制的深度缓冲构建 Hi-Z 层次深度金字塔（供后续 Draw(..., useHiZ: true) 做 GPU 遮挡剔除）。
     public static bool BuildHiZ(Canvas canvas) {
@@ -92,9 +90,7 @@ public sealed class GpuDrivenBatch3D {
 
     // 在当前 3D 帧中执行 Tiled Forward+ 16×16 屏幕瓦片动态点光剔除（支持最高 512 盏点光，useDepthBounds 开启 2.5D 深度收紧）。
     public static bool CullTiledLights(Canvas canvas, Camera3D camera, bool useDepthBounds) {
-        if (canvas == null || camera == null || camera.Orthographic || !GameGpuTiledLights.IsSupported()) {
-            return false;
-        }
+        if (canvas == null || camera == null || camera.Orthographic || !GameGpuTiledLights.IsSupported()) { return false; }
         if (tiledMatBuf == (nint)0) { tiledMatBuf = NativeMemory.Alloc(128); }
         Mat4.LookAtInto(ref tiledViewScratch,
             camera.Position.X, camera.Position.Y, camera.Position.Z,
@@ -137,10 +133,7 @@ public sealed class GpuDrivenBatch3D {
 
     // 直接上传预打包的 96B/实例原生缓冲到 GPU SSBO（一次上传，跨帧零拷贝绘制）。
     public bool UploadRaw(Canvas canvas, int mesh, nint records96, int instanceCount, Material material) {
-        if (canvas == null || mesh <= 0 || records96 == (nint)0 || instanceCount <= 0) {
-            this.count = 0;
-            return false;
-        }
+        if (canvas == null || mesh <= 0 || records96 == (nint)0 || instanceCount <= 0) { this.count = 0; return false; }
         this.meshKey = mesh;
         this.count = instanceCount;
         if (instanceCount > this.capacity) { this.capacity = instanceCount; }
@@ -161,10 +154,7 @@ public sealed class GpuDrivenBatch3D {
 
     // 从 RenderWorldSoA 一次性打包并上传所有匹配网格的可见实例至 GPU SSBO。
     public bool UploadFromSoA(Canvas canvas, RenderWorldSoA world, int targetMeshKey, Material material) {
-        if (canvas == null || world == null || world.Count <= 0) {
-            this.count = 0;
-            return false;
-        }
+        if (canvas == null || world == null || world.Count <= 0) { this.count = 0; return false; }
         int wn = world.Count;
         int chosenMesh = targetMeshKey;
         if (chosenMesh <= 0) {
@@ -176,23 +166,16 @@ public sealed class GpuDrivenBatch3D {
 
         int matched = 0;
         for (int i = 0; i < wn; i = i + 1) {
-            if (world.MeshKeys[i] == chosenMesh && (world.Flags[i] & RenderWorldSoA.FlagVisible) != 0) {
-                matched = matched + 1;
-            }
+            if (world.MeshKeys[i] == chosenMesh && (world.Flags[i] & RenderWorldSoA.FlagVisible) != 0) { matched = matched + 1; }
         }
-        if (matched <= 0) {
-            this.count = 0;
-            return false;
-        }
+        if (matched <= 0) { this.count = 0; return false; }
 
         nint staging = NativeMemory.Alloc((long)matched * (long)RecordStrideBytes);
         if (staging == (nint)0) { return false; }
         int outIdx = 0;
         Mat4 tmp = this.matScratch;
         for (int i = 0; i < wn; i = i + 1) {
-            if (world.MeshKeys[i] != chosenMesh || (world.Flags[i] & RenderWorldSoA.FlagVisible) == 0) {
-                continue;
-            }
+            if (world.MeshKeys[i] != chosenMesh || (world.Flags[i] & RenderWorldSoA.FlagVisible) == 0) { continue; }
             float px = world.PosX[i];
             float py = world.PosY[i];
             float pz = world.PosZ[i];
@@ -267,18 +250,12 @@ public sealed class GpuDrivenBatch3D {
     }
 
     public bool Draw(Canvas canvas, Mat4 vp, Frustum frustum, bool useHiZ) {
-        if (canvas == null || frustum == null || this.count <= 0 || this.meshKey <= 0) {
-            return false;
-        }
+        if (canvas == null || frustum == null || this.count <= 0 || this.meshKey <= 0) { return false; }
         Material mat = this.BatchMaterial != null ? this.BatchMaterial : Material.Default;
         canvas.SetMaterial3D(mat.Metallic, mat.Roughness, mat.EmissiveRed, mat.EmissiveGreen, mat.EmissiveBlue);
         canvas.SetCull3D(mat.CullMode);
-        if (mat.NormalMapKey != null && mat.NormalMapKey.Length > 0) {
-            canvas.SetNormalMap3D(mat.NormalMapKey, mat.NormalScale);
-        }
-        if (mat.OrmMapKey != null && mat.OrmMapKey.Length > 0) {
-            canvas.SetPbrMaps3D(mat.OrmMapKey, mat.AoStrength);
-        }
+        if (mat.NormalMapKey != null && mat.NormalMapKey.Length > 0) { canvas.SetNormalMap3D(mat.NormalMapKey, mat.NormalScale); }
+        if (mat.OrmMapKey != null && mat.OrmMapKey.Length > 0) { canvas.SetPbrMaps3D(mat.OrmMapKey, mat.AoStrength); }
         string texKey = mat.TextureKey != null ? mat.TextureKey : "";
 
         // 写入列主序 VP 与 6 视锥平面
@@ -339,9 +316,7 @@ public sealed class GpuDrivenBatch3D {
                 chunkCount = 0;
             }
         }
-        if (chunkCount > 0) {
-            canvas.ShadowDrawBatch(this.meshKey, this.cpuVisibleChunk80, chunkCount);
-        }
+        if (chunkCount > 0) { canvas.ShadowDrawBatch(this.meshKey, this.cpuVisibleChunk80, chunkCount); }
         return true;
     }
 
@@ -372,9 +347,7 @@ public sealed class GpuDrivenBatch3D {
                 chunkCount = 0;
             }
         }
-        if (chunkCount > 0) {
-            canvas.DrawMesh3DBatchLit(this.meshKey, texKey, vp, this.cpuVisibleChunk80, chunkCount);
-        }
+        if (chunkCount > 0) { canvas.DrawMesh3DBatchLit(this.meshKey, texKey, vp, this.cpuVisibleChunk80, chunkCount); }
         if (ownFrame) { canvas.EndFrame3D(); }
         this.lastCpuVisible = visTotal;
         return true;
@@ -403,7 +376,5 @@ public sealed class GpuDrivenBatch3D {
         if (this.cpuVisibleChunk80 != (nint)0) { NativeMemory.Free(this.cpuVisibleChunk80); this.cpuVisibleChunk80 = (nint)0; }
     }
 
-    public void Dispose() {
-        this.Dispose(null);
-    }
+    public void Dispose() { this.Dispose(null); }
 }

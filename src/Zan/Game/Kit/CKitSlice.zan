@@ -40,9 +40,7 @@ public class CKitSlice {
     // 7 参重载 = 素材 1:1 烘的（目标切角 = 源切角），是最常见的那种；
     // 带 targetScale 的重载给"素材按 N 倍烘"的底板用。
     public static void NineSliceKey(Canvas c, string key, int x, int y, int w, int h,
-                                    int border) {
-        CKitSlice.NineSliceKey(c, key, x, y, w, h, border, 1);
-    }
+                                    int border) { CKitSlice.NineSliceKey(c, key, x, y, w, h, border, 1); }
 
     public static void NineSliceKey(Canvas c, string key, int x, int y, int w, int h,
                                     int border, int targetScale) {
@@ -61,10 +59,7 @@ public class CKitSlice {
         // 目标比两个切角还窄 → 整幅拉伸退化。
         // 注意**不能**把 dc 再夹到 w/2：夹完 w < dc*2 恒不成立，退化分支
         // 就成了死代码，于是这种窄目标会画出 0 宽/负宽的块。
-        if (w < dc * 2 || h < dc * 2) {
-            CDraw.BlitImageSrcKey(c, key, x, y, w, h, 0, 0, 0, 0);
-            return;
-        }
+        if (w < dc * 2 || h < dc * 2) { CDraw.BlitImageSrcKey(c, key, x, y, w, h, 0, 0, 0, 0); return; }
         int midW = iw - b * 2;                 // 源图中间列/行宽
         int midH = ih - b * 2;
         int dw = w - dc * 2;                   // 目标中间列/行宽
@@ -87,9 +82,7 @@ public class CKitSlice {
 
     // 按路径切图（盘优先、内嵌兜底）。
     public static void NineSlice(Canvas c, string path, int x, int y, int w, int h,
-                                  int border) {
-        CKitSlice.NineSlice(c, path, x, y, w, h, border, 1);
-    }
+                                  int border) { CKitSlice.NineSlice(c, path, x, y, w, h, border, 1); }
 
     public static void NineSlice(Canvas c, string path, int x, int y, int w, int h,
                                   int border, int targetScale) {
@@ -103,9 +96,7 @@ public class CKitSlice {
     // 从精灵表的某一帧里切一块出来拼（sw/sh=0 表示整幅）。
     public static void NineSliceSrc(Canvas c, string path, int x, int y, int w, int h,
                                     int sx, int sy, int sw, int sh,
-                                    int border) {
-        CKitSlice.NineSliceSrc(c, path, x, y, w, h, sx, sy, sw, sh, border, 1);
-    }
+                                    int border) { CKitSlice.NineSliceSrc(c, path, x, y, w, h, sx, sy, sw, sh, border, 1); }
 
     public static void NineSliceSrc(Canvas c, string path, int x, int y, int w, int h,
                                     int sx, int sy, int sw, int sh,
@@ -125,10 +116,7 @@ public class CKitSlice {
         int sc = targetScale;
         if (sc < 1) { sc = 1; }
         int dc = CKitSlice.TargetCorner(b, sc);
-        if (w < dc * 2 || h < dc * 2) {
-            CDraw.BlitImageSrcKey(c, key, x, y, w, h, sx, sy, sw, sh);
-            return;
-        }
+        if (w < dc * 2 || h < dc * 2) { CDraw.BlitImageSrcKey(c, key, x, y, w, h, sx, sy, sw, sh); return; }
         int midW = sw - b * 2;
         int midH = sh - b * 2;
         int dw = w - dc * 2;

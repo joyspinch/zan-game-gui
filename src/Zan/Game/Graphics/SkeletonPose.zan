@@ -18,9 +18,7 @@ public class SkeletonPose {
         this.rootY = 0.0;
     }
 
-    public static SkeletonPose Create() {
-        return new SkeletonPose();
-    }
+    public static SkeletonPose Create() { return new SkeletonPose(); }
 
     public int BoneCount {
         get { return bones.Count; }
@@ -42,35 +40,25 @@ public class SkeletonPose {
     public int FindBoneIndex(string boneName) {
         if (boneName == null) { return -1; }
         for (int i = 0; i < bones.Count; i = i + 1) {
-            if (bones[i].name == boneName) {
-                return i;
-            }
+            if (bones[i].name == boneName) { return i; }
         }
         return -1;
     }
 
     // 设置根骨骼在世界空间的原点坐标
-    public void SetRootPosition(double x, double y) {
-        this.rootX = x;
-        this.rootY = y;
-    }
+    public void SetRootPosition(double x, double y) { this.rootX = x; this.rootY = y; }
 
     // 全身世界变换拓扑更新
     public void UpdateWorldTransforms() {
         for (int i = 0; i < bones.Count; i = i + 1) {
             Bone2D bone = bones[i];
             Bone2D parent = null;
-            if (bone.parentIndex >= 0 && bone.parentIndex < i) {
-                parent = bones[bone.parentIndex];
-            }
+            if (bone.parentIndex >= 0 && bone.parentIndex < i) { parent = bones[bone.parentIndex]; }
 
             bone.UpdateWorldTransform(parent);
 
             // 如果是根骨骼，偏移到角色的 rootX, rootY
-            if (parent == null) {
-                bone.worldX = bone.worldX + this.rootX;
-                bone.worldY = bone.worldY + this.rootY;
-            }
+            if (parent == null) { bone.worldX = bone.worldX + this.rootX; bone.worldY = bone.worldY + this.rootY; }
         }
     }
 

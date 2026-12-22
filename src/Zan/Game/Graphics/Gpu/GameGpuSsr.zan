@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GameGpuSsr.zan: 屏幕空间反射（Screen-Space Reflections）后处理通道。
 // 基于当前帧颜色与深度缓冲，使用屏幕空间法线重建 + 蓝噪/IGN 抖动自适应光线步进 + 5 次二分精化 + 菲涅尔衰减与边缘柔化，
 // 零 G-Buffer 显存开销，全平台 GL 3.3 / GL 4.3 / GLES 3.0 兼容。
@@ -17,9 +18,7 @@ internal static class GameGpuSsr {
 
     public static void Reset(bool deleteGl) {
         GlApi gl = deleteGl ? GameGpuState.Gl : null;
-        if (gl != null && prog != 0u) {
-            gl.DeleteProgram(prog);
-        }
+        if (gl != null && prog != 0u) { gl.DeleteProgram(prog); }
         prog = 0u;
         uScene = -1; uDepth = -1; uVp = -1; uInvVp = -1; uCamPos = -1; uParams = -1;
     }
@@ -136,9 +135,7 @@ internal static class GameGpuSsr {
                             float strength, float maxDist, float thickness, float fresnelF0) {
         GameGpuState.EnsureInit();
         if (surfaceId <= 0
-            || vpColMajor == (nint)0 || invVpColMajor == (nint)0 || strength <= 0.001f) {
-            return 0;
-        }
+            || vpColMajor == (nint)0 || invVpColMajor == (nint)0 || strength <= 0.001f) { return 0; }
         bool wasInFrame = GameGpuState.FrameSurface == surfaceId;
         if (wasInFrame) { GameGpuRenderer.EndFrame3D(); }
         GpuFrameInfo frame;
@@ -198,3 +195,16 @@ internal static class GameGpuSsr {
         return result;
     }
 }
+
+#else
+using System;
+
+namespace Zan.Game.Graphics.Gpu;
+
+internal static class GameGpuSsr {
+    public static void Reset(bool deleteGl) { }
+    public static int Apply(int surfaceId, nint vpColMajor, nint invVpColMajor,
+                            float camX, float camY, float camZ,
+                            float strength, float maxDist, float thickness, float fresnelF0) { return 1; }
+}
+#endif

@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GameGpuHiZ.zan: OpenGL 4.3 / ES 3.1 GPU 层次深度金字塔（Hi-Z MAX-Depth Mipmap Pyramid）。
 // 从当前 3D 帧深度缓冲保守降采样（严格取区域最大深度），供 Compute Shader 遮挡剔除使用。
 
@@ -29,9 +30,7 @@ internal static class GameGpuHiZ {
     private static int uRDstH = -1;
     private static int uRSrcLevel = -1;
 
-    public static bool IsSupported() {
-        return GuiGlBindings.HasComputeIndirect && GuiGlBindings.HasImageLoadStore;
-    }
+    public static bool IsSupported() { return GuiGlBindings.HasComputeIndirect && GuiGlBindings.HasImageLoadStore; }
 
     public static void Reset(bool deleteGl) {
         if (deleteGl) {
@@ -61,10 +60,7 @@ internal static class GameGpuHiZ {
     private static int CalcMipCount(int w, int h) {
         int m = w > h ? w : h;
         int levels = 1;
-        while (m > 1) {
-            m = m >> 1;
-            levels = levels + 1;
-        }
+        while (m > 1) { m = m >> 1; levels = levels + 1; }
         return levels;
     }
 
@@ -155,10 +151,7 @@ internal static class GameGpuHiZ {
 
     private static bool EnsurePyramidTexture(int targetW, int targetH) {
         if (TextureId != 0U && Width == targetW && Height == targetH) { return true; }
-        if (TextureId != 0U) {
-            GuiGlBindings.DeleteTexture(TextureId);
-            TextureId = 0U;
-        }
+        if (TextureId != 0U) { GuiGlBindings.DeleteTexture(TextureId); TextureId = 0U; }
         uint tex = GuiGlBindings.GenTexture();
         if (tex == 0U) { return false; }
         int mips = CalcMipCount(targetW, targetH);
@@ -268,12 +261,20 @@ internal static class GameGpuHiZ {
         GameGpuState.CurTex[0] = 0u;
         if (inFrame) {
             gl.Enable(GlBridge.SCISSOR_TEST);
-        } else {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        } else { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
         Ready = true;
         ReadyEpoch = frame.Epoch;
         return true;
     }
 }
+
+#else
+namespace Zan.Game.Graphics.Gpu;
+
+internal static class GameGpuHiZ {
+    public static bool Ready;
+    public static bool IsSupported() { return false; }
+    public static void Reset(bool deleteGl) { Ready = false; }
+    public static bool BuildFromCurrentFrame(int surfaceId) { return false; }
+}
+#endif

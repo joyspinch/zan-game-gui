@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Zan.Gui;
 using Zan.Gui.Frames;
 using Zan.Gui.Graphics;
+using Zan.Game.Graphics;
 using Zan.Game.Core;
 using Zan.Game.Foundation;
 using Zan.Game.Kit;
@@ -72,9 +73,7 @@ public partial class GuiHost {
         int iv = this.frameMinIntervalMs;
         if (this.unfocusedFrameIntervalMs > iv && !BackendWindow.frozenTick
             && this.app != null && this.app.window != null
-            && !this.app.window.IsFocused() && !GuiHost.IsAutomationEnv()) {
-            return this.unfocusedFrameIntervalMs;
-        }
+            && !this.app.window.IsFocused() && !GuiHost.IsAutomationEnv()) { return this.unfocusedFrameIntervalMs; }
         return iv;
     }
 
@@ -109,9 +108,7 @@ public partial class GuiHost {
         this.logicalWidth = logicalWidth;
         this.logicalHeight = logicalHeight;
         this.targetFrameMilliseconds = fixedStepMilliseconds;
-        if (this.targetFrameMilliseconds <= 0) {
-            this.targetFrameMilliseconds = 16;
-        }
+        if (this.targetFrameMilliseconds <= 0) { this.targetFrameMilliseconds = 16; }
         this.input = new InputMap();
         this.touch = new TouchRouter();
         this.simulateTouchWithMouse = false;
@@ -125,9 +122,7 @@ public partial class GuiHost {
     }
 
     // 获取 HUD 挂载层，供挂载标准 GUI 组件。
-    public HudLayer Hud() {
-        return this.hud;
-    }
+    public HudLayer Hud() { return this.hud; }
 
     // 把游戏视口挂到宿主：每帧在固定步长逻辑阶段（FixedUpdate 之后、
     // Update 之前）统一调用 StepLogic()，渲染帧（OnPaint）不再推进
@@ -178,10 +173,7 @@ public partial class GuiHost {
         if (sid > 0) { GuiRuntime.NotifyFrameSnapshot(sid); }
     }
     private Exception sceneError;
-    private void SceneFailed(Exception error) {
-        this.sceneError = error;
-        this.app.Post(this.RequestStop);
-    }
+    private void SceneFailed(Exception error) { this.sceneError = error; this.app.Post(this.RequestStop); }
 
     private bool RunLoop(IGuiHostLoop loop, bool continuous, IGuiFrameLoop renderer,
             IFrameSource source, IGuiHostEvents sceneEvents = null) {
@@ -245,16 +237,10 @@ public partial class GuiHost {
             this.Pump(events, loop, continuous, renderer, producer);
         } finally {
 #if WINDOWS
-            if (installed) {
-                this.app.frameBody = null;
-                App.SetFrameApp(previous);
-            }
+            if (installed) { this.app.frameBody = null; App.SetFrameApp(previous); }
 #endif
             if (layer) { this.app.StopLayerFrames(); }
-            if (producer != null) {
-                Atomic.Store(ref sceneSurface, 0, MemoryOrder.Release);
-                producer.Stop();
-            }
+            if (producer != null) { Atomic.Store(ref sceneSurface, 0, MemoryOrder.Release); producer.Stop(); }
             if (startedWorker) { GuiRuntime.SetRenderThreadEnabled(false); }
             else if (layer) { GuiRuntime.SyncRenderThread(); }
             layer = false;
@@ -262,10 +248,7 @@ public partial class GuiHost {
             animation = null;
             this.ReleaseInput();
             try { events.Stop(this); }
-            finally {
-                this.running = false;
-                this.app.StopLoop();
-            }
+            finally { this.running = false; this.app.StopLoop(); }
         }
         if (sceneError != null) { throw sceneError; }
         return true;
@@ -276,10 +259,7 @@ public partial class GuiHost {
         if (this.contentRoot != null) { this.SetContentRoot(this.contentRoot); }
         this.hud.Bind(this.app);
         // 窗口在 loop.Start 配置完尺寸/全屏后再 Show，避免先闪现默认尺寸黑屏再切全屏。
-        if (this.running) {
-            this.app.Show();
-            this.app.RequestRedraw();
-        }
+        if (this.running) { this.app.Show(); this.app.RequestRedraw(); }
         bool inputConsumed = true;
         while (this.running) {
             if (inputConsumed) {
@@ -291,11 +271,7 @@ public partial class GuiHost {
             if (!this.app.ProcessEvent()) { this.running = false; break; }
             int drained = 0;
 
-            if (this.app.lastPollResult == 0) {
-
-                this.DispatchKeyEvent(events);
-                drained = 1;
-            }
+            if (this.app.lastPollResult == 0) { this.DispatchKeyEvent(events); drained = 1; }
             // Route every queued input once before advancing the frame.
             while (drained < 32) {
                 int ev = this.app.PollOneEvent();
@@ -312,10 +288,7 @@ public partial class GuiHost {
             bool visible = this.app.window.IsVisible();
             if (producer != null) { producer.SetPaused(!visible); }
             if (!visible) {
-                if (layer) {
-                    Atomic.Store(ref sceneSurface, 0, MemoryOrder.Release);
-                    this.app.StopLayerFrames();
-                }
+                if (layer) { Atomic.Store(ref sceneSurface, 0, MemoryOrder.Release); this.app.StopLayerFrames(); }
                 if (loop != null) { this.UpdateLoop(loop); }
                 inputConsumed = true;
                 if (continuous && loop != null) { this.app.RequestWakeIn(60); }
@@ -381,10 +354,7 @@ public partial class GuiHost {
                 if (producer != null) { scene.DrawScene(view, top, slot); }
                 else { animation.DrawAnimation(view, top, Stopwatch.GetMicroseconds() - animationStart); }
                 return true;
-            }, this.SceneFailed, producer != null)) {
-                this.SceneFailed(new Exception("Could not queue scene"));
-                return false;
-            }
+            }, this.SceneFailed, producer != null)) { this.SceneFailed(new Exception("Could not queue scene")); return false; }
         }
         if (!this.app.ContinuePreparedFrame()) { return false; }
         this.hud.Paint(this.app);
@@ -401,13 +371,9 @@ public partial class GuiHost {
         if (delta < 0) { delta = 0; }
         this.lastTick = now;
         this.clock.Advance(delta);
-        while (this.clock.HasStep()) {
-            loop.FixedUpdate(this, this.clock.ConsumeStep());
-        }
+        while (this.clock.HasStep()) { loop.FixedUpdate(this, this.clock.ConsumeStep()); }
         // 挂载的游戏视口在逻辑阶段统一步进（渲染帧不推进逻辑）
-        for (int i = 0; i < this.viewports.Count; i = i + 1) {
-            this.viewports[i].StepLogic();
-        }
+        for (int i = 0; i < this.viewports.Count; i = i + 1) { this.viewports[i].StepLogic(); }
         loop.Update(this, delta);
     }
 
@@ -415,21 +381,14 @@ public partial class GuiHost {
     public void DispatchKeyEvent(IGuiHostEvents loop) {
         if (!this.app.EventIsMine()) { return; }
         int kind = this.app.window.EventKind();
-        if (kind == 9) {
-            this.ReleaseInput();
-            Zan.Game.Graphics.Gpu.GameGpuResources.TrimTransientScratch();
-        }
+        if (kind == 9) { this.ReleaseInput(); GameSpriteTable.TrimOnFocusLost(); }
         if (kind == 4 || kind == 5) {
             int keycode = this.app.window.EventKeyCode();
             if (kind == 4) {
-                if (!this.app.IsKeyHandled() && !this.app.HasOverlays()) {
-                    this.input.ProcessKey(keycode, true);
-                }
+                if (!this.app.IsKeyHandled() && !this.app.HasOverlays()) { this.input.ProcessKey(keycode, true); }
             } else {
                 this.input.ProcessKey(keycode, false);
-                for (int i = 0; i < this.viewports.Count; i = i + 1) {
-                    this.viewports[i].Input.OnKeyUp(keycode);
-                }
+                for (int i = 0; i < this.viewports.Count; i = i + 1) { this.viewports[i].Input.OnKeyUp(keycode); }
             }
             loop.Event(this, kind, keycode);
             return;
@@ -463,9 +422,7 @@ public partial class GuiHost {
             loop.Event(this, kind, btn);
         }
         // 竖直滚轮：kind 13，keycode 传滚动量（向上为正；两个平台的后端都把增量放在键码字段，横向滚动用修饰位 2 标出，这里不转发）
-        if (kind == 13 && (this.app.window.EventMods() & 2) == 0) {
-            loop.Event(this, 13, this.app.window.EventKeyCode());
-        }
+        if (kind == 13 && (this.app.window.EventMods() & 2) == 0) { loop.Event(this, 13, this.app.window.EventKeyCode()); }
     }
 
     // Fallback release is deliberately idempotent, including controls no longer focused.
@@ -473,9 +430,7 @@ public partial class GuiHost {
         this.input.ReleaseAll();
         this.touch.CancelAll();
         this.simTouchMouseDown = false;
-        for (int i = 0; i < this.viewports.Count; i = i + 1) {
-            this.viewports[i].OnInputFocusLost();
-        }
+        for (int i = 0; i < this.viewports.Count; i = i + 1) { this.viewports[i].OnInputFocusLost(); }
     }
 
     // 请求退出主循环（下一圈生效）。
@@ -532,10 +487,7 @@ public partial class GuiHost {
     // 桌面调试用：开启后把鼠标左键按下/拖动/松开同步喂给 TouchRouter（pointerId=0）。
     public void SetSimulateTouchWithMouse(bool enabled) {
         this.simulateTouchWithMouse = enabled;
-        if (!enabled) {
-            this.simTouchMouseDown = false;
-            this.touch.CancelAll();
-        }
+        if (!enabled) { this.simTouchMouseDown = false; this.touch.CancelAll(); }
     }
     public bool SimulateTouchWithMouse() { return this.simulateTouchWithMouse; }
     public int TouchEventX() { return this.app != null && this.app.window != null ? CDraw.UnmapX(this.app.window.EventX()) : 0; }

@@ -13,7 +13,9 @@ using System.Collections.Generic;
 using System.Runtime.Intrinsics;
 using Zan.Gui;
 using Zan.Gui.Graphics;
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 using Zan.Gui.Graphics.Gl;
+#endif
 using Zan.Game.Graphics;
 using Zan.Game.Graphics.Gpu;
 
@@ -74,7 +76,11 @@ public sealed class GpuDrivenMultiBatch3D {
     public bool IsGpuMdiActive { get { return this.hasGpuResident && GameGpuMdi.IsSupported(); } }
 
     public static bool IsNativeMultiDrawIndirectSupported() {
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
         return GuiGlBindings.HasMultiDrawIndirect;
+#else
+        return false;
+#endif
     }
 
     // 注册一种网格，返回 meshSlot（0..MeshCount-1）。必须在 BuildAndUpload 之前调用。
@@ -179,9 +185,7 @@ public sealed class GpuDrivenMultiBatch3D {
             mesh.CopyIndicesTo(tmpIdx16);
             Span<ushort> src16 = new Span<ushort>(tmpIdx16, ni);
             Span<uint> dst32 = new Span<uint>(megaIdxU32 + (nint)((long)iCursor * 4L), ni);
-            for (int ii = 0; ii < ni; ii = ii + 1) {
-                dst32[ii] = (uint)src16[ii];
-            }
+            for (int ii = 0; ii < ni; ii = ii + 1) { dst32[ii] = (uint)src16[ii]; }
 
             // 填充 DrawElementsIndirectCommand 模板
             long cOff = (long)(m * 5);
@@ -222,9 +226,7 @@ public sealed class GpuDrivenMultiBatch3D {
         } else {
             // 无 Compute 平台回退：为每个网格创建普通 GPU 网格句柄，并按 meshSlot 做 CSR 前缀分桶以消除 O(M*N) 扫描
             this.meshFallbackIds = new int[mc];
-            for (int m = 0; m < mc; m = m + 1) {
-                this.meshFallbackIds[m] = canvas.MeshUpload(this.meshes[m]);
-            }
+            for (int m = 0; m < mc; m = m + 1) { this.meshFallbackIds[m] = canvas.MeshUpload(this.meshes[m]); }
             this.cpuBucketOffsets = new int[mc + 1];
             int[] cursor = new int[mc];
             int run = 0;
@@ -296,9 +298,7 @@ public sealed class GpuDrivenMultiBatch3D {
     }
 
     private bool DrawCpuFallback(Canvas canvas, Mat4 vp, Frustum frustum, string texKey, bool shadowPass) {
-        if (this.stagingRecords96 == (nint)0 || this.stagingSlotsU32 == (nint)0 || this.meshFallbackIds == null) {
-            return false;
-        }
+        if (this.stagingRecords96 == (nint)0 || this.stagingSlotsU32 == (nint)0 || this.meshFallbackIds == null) { return false; }
         int chunkCap = GameGpuState.InstanceCap;
         if (this.cpuChunk80 == (nint)0) {
             this.cpuChunk80 = NativeMemory.Alloc((long)chunkCap * (long)GameGpuMdi.VisibleStrideBytes);
@@ -372,7 +372,5 @@ public sealed class GpuDrivenMultiBatch3D {
         if (this.cpuChunk80 != (nint)0) { NativeMemory.Free(this.cpuChunk80); this.cpuChunk80 = (nint)0; }
     }
 
-    public void Dispose() {
-        this.Dispose(null);
-    }
+    public void Dispose() { this.Dispose(null); }
 }

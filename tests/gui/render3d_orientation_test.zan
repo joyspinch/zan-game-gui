@@ -48,7 +48,7 @@ class Render3DOrientationTest {
         SurfaceRenderer3D renderer = new SurfaceRenderer3D();
         try {
             if (!renderer.Open(32, 32, "in vec3 base; out vec4 c; void main(){c=vec4(base/255.,1.);}",
-                "in vec2 uv; uniform sampler2D scene; out vec4 c; void main(){c=texture(scene,uv);}")) { return false; }
+                "in vec2 uv; uniform sampler2D scene; out vec4 c; void main(){c=texture(scene,uv);}")) { return renderer.Error == "GL unavailable"; }
             SurfaceBatch3D nearMesh = Quad(0xff0000, 1.0f, 0.0f);
             SurfaceBatch3D farMesh = Quad(0x00ff00, 0.0f, -1.0f);
             float[] palette = new float[SurfaceRenderer3D.PairCount * 32];

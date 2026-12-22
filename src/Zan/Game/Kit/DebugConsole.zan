@@ -10,15 +10,11 @@ namespace Zan.Game.Kit;
 // 支持注册各类作弊/调试指令（如 god, speed, noclip, give 等），
 // 提供命令自动切词、历史记录回溯与彩色日志输出。
 public class DebugConsole {
-
     public class ConsoleLogEntry {
         public string text;
         public int color;
 
-        public ConsoleLogEntry(string text, int color) {
-            this.text = text != null ? text : "";
-            this.color = color;
-        }
+        public ConsoleLogEntry(string text, int color) { this.text = text != null ? text : ""; this.color = color; }
     }
 
     public class RegisteredCommand {
@@ -46,9 +42,7 @@ public class DebugConsole {
 
     // 默认内置 Clear 指令处理器
     private class ClearCommandHandler : IDebugCommandHandler {
-        public void Execute(DebugConsole console, string cmd, List<string> args) {
-            console.logs.Clear();
-        }
+        public void Execute(DebugConsole console, string cmd, List<string> args) { console.logs.Clear(); }
     }
 
     // 默认内置 Echo 指令处理器
@@ -96,13 +90,9 @@ public class DebugConsole {
         Log("Developer Debug Console initialized. Type 'help' for commands.", unchecked((int)0xFF00E5FF));
     }
 
-    public static DebugConsole Create() {
-        return new DebugConsole();
-    }
+    public static DebugConsole Create() { return new DebugConsole(); }
 
-    public void Toggle() {
-        isOpen = !isOpen;
-    }
+    public void Toggle() { isOpen = !isOpen; }
 
     public void Register(string name, string description, IDebugCommandHandler handler) {
         if (name == null || handler == null) { return; }
@@ -123,9 +113,7 @@ public class DebugConsole {
         int n = logs.Count;
         if (n >= maxLogs && n > 0) {
             ConsoleLogEntry recycled = logs[0];
-            for (int i = 1; i < n; i = i + 1) {
-                logs[i - 1] = logs[i];
-            }
+            for (int i = 1; i < n; i = i + 1) { logs[i - 1] = logs[i]; }
             recycled.text = text;
             recycled.color = color;
             logs[n - 1] = recycled;
@@ -134,29 +122,18 @@ public class DebugConsole {
         logs.Add(new ConsoleLogEntry(text, color));
     }
 
-    public void LogInfo(string text) {
-        Log(text, unchecked((int)0xFFFFFFFF));
-    }
+    public void LogInfo(string text) { Log(text, unchecked((int)0xFFFFFFFF)); }
 
-    public void LogSuccess(string text) {
-        Log(text, unchecked((int)0xFF52C41A));
-    }
+    public void LogSuccess(string text) { Log(text, unchecked((int)0xFF52C41A)); }
 
-    public void LogWarning(string text) {
-        Log(text, unchecked((int)0xFFFAAD14));
-    }
+    public void LogWarning(string text) { Log(text, unchecked((int)0xFFFAAD14)); }
 
-    public void LogError(string text) {
-        Log(text, unchecked((int)0xFFFF4D4F));
-    }
+    public void LogError(string text) { Log(text, unchecked((int)0xFFFF4D4F)); }
 
     // 键盘事件截获处理：如果返回 true，说明控制台正在消费该按键，外层游戏应阻断人物移动/动作
     public bool HandleKeyDown(int keyCode, char keyChar) {
         // 波浪键 (ASCII 192 或 '~' 或 '`') 切换控制台显隐
-        if (keyCode == 192 || keyChar == '`' || keyChar == '~') {
-            Toggle();
-            return true;
-        }
+        if (keyCode == 192 || keyChar == '`' || keyChar == '~') { Toggle(); return true; }
 
         if (!isOpen) { return false; }
 
@@ -170,17 +147,12 @@ public class DebugConsole {
         }
 
         if (keyCode == 8) { // Backspace
-            if (inputBuffer.Length > 0) {
-                inputBuffer = inputBuffer.Substring(0, inputBuffer.Length - 1);
-            }
+            if (inputBuffer.Length > 0) { inputBuffer = inputBuffer.Substring(0, inputBuffer.Length - 1); }
             return true;
         }
 
         // 字符输入
-        if (keyChar >= 32 && keyChar <= 126) {
-            inputBuffer = inputBuffer + keyChar;
-            return true;
-        }
+        if (keyChar >= 32 && keyChar <= 126) { inputBuffer = inputBuffer + keyChar; return true; }
 
         return true;
     }
@@ -201,28 +173,19 @@ public class DebugConsole {
 
         string cmdName = tokens[0].ToLower();
         List<string> args = new List<string>();
-        for (int i = 1; i < tokens.Count; i = i + 1) {
-            args.Add(tokens[i]);
-        }
+        for (int i = 1; i < tokens.Count; i = i + 1) { args.Add(tokens[i]); }
 
         // 查找匹配指令
         IDebugCommandHandler target = null;
         for (int i = 0; i < commands.Count; i = i + 1) {
-            if (commands[i].name == cmdName) {
-                target = commands[i].handler;
-                break;
-            }
+            if (commands[i].name == cmdName) { target = commands[i].handler; break; }
         }
 
         if (target != null) {
             try {
                 target.Execute(this, cmdName, args);
-            } catch (Exception ex) {
-                LogError("Exception while executing command '" + cmdName + "': " + ex.Message);
-            }
-        } else {
-            LogError("Unknown command: '" + cmdName + "'. Type 'help' for available commands.");
-        }
+            } catch (Exception ex) { LogError("Exception while executing command '" + cmdName + "': " + ex.Message); }
+        } else { LogError("Unknown command: '" + cmdName + "'. Type 'help' for available commands."); }
     }
 
     // 简单命令行切词（按空格切分）
@@ -231,9 +194,7 @@ public class DebugConsole {
         List<string> parts = line.Split(' ');
         for (int i = 0; i < parts.Count; i = i + 1) {
             string token = parts[i].Trim();
-            if (token.Length > 0) {
-                list.Add(token);
-            }
+            if (token.Length > 0) { list.Add(token); }
         }
         return list;
     }

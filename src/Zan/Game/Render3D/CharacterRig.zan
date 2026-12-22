@@ -254,21 +254,13 @@ public class CharacterRig {
         if (count > 64) { count = 64; }
         boneCount = count;
         if (t < 0.5f) { return null; }
-        if (this.deadCacheSides == null) {
-            this.deadCacheSides = new List<float>();
-            this.deadCacheMats = new List<float[]>();
-        }
+        if (this.deadCacheSides == null) { this.deadCacheSides = new List<float>(); this.deadCacheMats = new List<float[]>(); }
         for (int i = 0; i < this.deadCacheSides.Count; i = i + 1) {
-            if (MathF.Abs(this.deadCacheSides[i] - side) < 0.001f) {
-                return this.deadCacheMats[i];
-            }
+            if (MathF.Abs(this.deadCacheSides[i] - side) < 0.001f) { return this.deadCacheMats[i]; }
         }
         float[] cached = new float[count * 16];
         this.ComputeDeadBones(t, side, cached);
-        if (this.deadCacheSides.Count < 12) {
-            this.deadCacheSides.Add(side);
-            this.deadCacheMats.Add(cached);
-        }
+        if (this.deadCacheSides.Count < 12) { this.deadCacheSides.Add(side); this.deadCacheMats.Add(cached); }
         return cached;
     }
 
@@ -277,9 +269,7 @@ public class CharacterRig {
         float[] cached = this.PoseDeadShared(t, side, out count);
         if (cached != null) {
             int n = Math.Min(cached.Length, outBones.Length);
-            if (n > 0) {
-                NativeMemory.Copy((nint)outBones, (nint)cached, (nint)(n * 4));
-            }
+            if (n > 0) { NativeMemory.Copy((nint)outBones, (nint)cached, (nint)(n * 4)); }
             return count;
         }
         return this.ComputeDeadBones(t, side, outBones);
@@ -313,9 +303,7 @@ public class CharacterRig {
     // 第一人称手臂：把骨骼矩阵写入调用方缓冲 outBones（零分配），返回写入的骨骼数。
     public int PoseArmsTo(Vector3 rightTarget, Vector3 rightPole, Vector3 leftTarget, Vector3 leftPole, bool left, Vector3 collapseTo, float[] outBones) {
         Skeleton s = this.Skeleton;
-        if (this.armMaskBoneCount != s.Count()) {
-            this.RebuildArmMasks(s);
-        }
+        if (this.armMaskBoneCount != s.Count()) { this.RebuildArmMasks(s); }
         s.ResetToBindPose();
         if (this.Walk != null) { this.Walk.ApplyTo(s, this.Walk.Duration * 0.02f, this.pose); }
         if (this.iRArm >= 0 && this.iRFore >= 0 && this.iRHand >= 0) {

@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GameGpuIbl.zan: GPU 预过滤八面体环境贴图（Octahedral PMREM IBL）。
 //
 // 将程序化物理大气天空（或自定义等距柱状环境贴图）按 GGX 粗糙度分级预过滤为 6 级 Mipmap（128×128 → 4×4）：
@@ -162,9 +163,7 @@ internal static class GameGpuIbl {
         GuiGlBindings.TexParameteri(GuiGlBindings.GlTexture2D, GuiGlBindings.GlTextureMaxLevel, MipLevels - 1);
         bakeFbo = GlBridge.GenOne(gl.GenFramebuffers);
         if (bakeFbo == 0u) { GlBridge.DeleteOne(gl.DeleteTextures, IblTex); IblTex = 0u; return false; }
-        if (GameGpuResources.PostVao == 0u) {
-            GameGpuResources.PostVao = GlBridge.GenOne(gl.GenVertexArrays);
-        }
+        if (GameGpuResources.PostVao == 0u) { GameGpuResources.PostVao = GlBridge.GenOne(gl.GenVertexArrays); }
         return GameGpuResources.PostVao != 0u;
     }
 
@@ -252,17 +251,28 @@ internal static class GameGpuIbl {
                 ok = true;
             }
         }
-        if (!inFrame) {
-            GameGpuState.InvalidateGlCache();
-            GlBridge.GpuEndResources(surfaceId);
-        }
+        if (!inFrame) { GameGpuState.InvalidateGlCache(); GlBridge.GpuEndResources(surfaceId); }
         return ok;
     }
 
     public static void Disable() {
-        if (GameGpuState.IblOn != 0) {
-            GameGpuState.IblOn = 0;
-            GameGpuState.LightVersion = GameGpuState.LightVersion + 1u;
-        }
+        if (GameGpuState.IblOn != 0) { GameGpuState.IblOn = 0; GameGpuState.LightVersion = GameGpuState.LightVersion + 1u; }
     }
 }
+
+#else
+namespace Zan.Game.Graphics.Gpu;
+
+internal static class GameGpuIbl {
+    public static bool Ready;
+    public static void Reset(bool deleteGl) { Ready = false; GameGpuState.IblOn = 0; }
+    public static bool Bake(int surfaceId, string envImageKey,
+                            float sunX, float sunY, float sunZ,
+                            float sunR, float sunG, float sunB,
+                            float topR, float topG, float topB,
+                            float horR, float horG, float horB,
+                            float gndR, float gndG, float gndB,
+                            float intensity) { return false; }
+    public static void Disable() { Ready = false; GameGpuState.IblOn = 0; }
+}
+#endif

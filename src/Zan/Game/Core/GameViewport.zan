@@ -45,9 +45,7 @@ public class GameViewport : Control {
         this.offValid = false;
     }
 
-    public static GameViewport Create(Scene scene) {
-        return new GameViewport(scene, 5);
-    }
+    public static GameViewport Create(Scene scene) { return new GameViewport(scene, 5); }
 
     public Scene CurrentScene {
         get { return activeScene; }
@@ -61,14 +59,10 @@ public class GameViewport : Control {
     public bool AutoDriveClock { get { return autoDriveClock; } set { autoDriveClock = value; } }
 
     // 由 GuiHost.AttachViewport 调用：声明逻辑由宿主帧循环驱动。
-    public void MarkHostDriven() {
-        this.hostDriven = true;
-    }
+    public void MarkHostDriven() { this.hostDriven = true; }
 
     // 注册顶层 HUD / UI 绘制回调（在场景世界渲染完成后叠加）。
-    public void SetHudRenderer(HudRenderFn hudCallback) {
-        this.onRenderHudCallback = hudCallback;
-    }
+    public void SetHudRenderer(HudRenderFn hudCallback) { this.onRenderHudCallback = hudCallback; }
 
     // 推进一次游戏世界物理与逻辑步进（由宿主帧循环的固定步长阶段、
     // 后台定时器或独立循环驱动，确保物理与异步逻辑完全不依赖界面
@@ -130,10 +124,7 @@ public class GameViewport : Control {
         e.Handle();
     }
 
-    public override void OnKeyUp(RoutedEventArgs e) {
-        this.input.OnKeyUp(e.keyCode);
-        e.Handle();
-    }
+    public override void OnKeyUp(RoutedEventArgs e) { this.input.OnKeyUp(e.keyCode); e.Handle(); }
 
     public override void OnInputFocusLost() {
         this.input.ReleaseAll();
@@ -158,15 +149,11 @@ public class GameViewport : Control {
         if (c == null) { return; }
 
         // 1. 同步视口物理像素尺寸至摄像机
-        if (this.bw > 0 && this.bh > 0) {
-            activeScene.Camera.Resize(this.bw, this.bh);
-        }
+        if (this.bw > 0 && this.bh > 0) { activeScene.Camera.Resize(this.bw, this.bh); }
 
         // 2. 推进游戏时钟步进与实体物理（兼容单管线简易模式；
         // 挂宿主或外部定时驱动则走 StepLogic，渲染帧不推进逻辑）
-        if (autoDriveClock && !hostDriven) {
-            this.StepLogic();
-        }
+        if (autoDriveClock && !hostDriven) { this.StepLogic(); }
 
         // 3. 世界渲染进持久离屏表面，再整块贴到宿主画布。
         // 世界代数变了（或表面刚重建）才重渲染：先清成不透明黑
@@ -174,9 +161,7 @@ public class GameViewport : Control {
         // 再走正常的视锥剔除 + 插值 + YSort 渲染。
         if (this.bw > 0 && this.bh > 0) {
             if (this.off == null || this.off.Width() != this.bw
-                || this.off.Height() != this.bh) {
-                this.RecreateOff(this.bw, this.bh);
-            }
+                || this.off.Height() != this.bh) { this.RecreateOff(this.bw, this.bh); }
             if (!this.offValid || activeScene != this.offScene
                 || activeScene.WorldGen() != this.offWorldGen) {
                 this.off.Clear(-16777216);
@@ -190,19 +175,13 @@ public class GameViewport : Control {
 
         // 4. 顶层游戏 HUD 叠加绘制（小地图、状态槽、技能快捷栏）——
         // HUD 直接画宿主画布：它跟 GUI 状态走，不进离屏。
-        if (onRenderHudCallback != null) {
-            onRenderHudCallback(c, this.bw, this.bh);
-        }
-
+        if (onRenderHudCallback != null) { onRenderHudCallback(c, this.bw, this.bh); }
     }
 
     // 重建或原地缩放离屏表面（首帧或视口尺寸变化）。优先原地调整尺寸复用表面 ID 与像素缓冲，
     // 避免拖拽缩放时销毁重建与清理回调抖动；尺寸变化后强制重渲染。
     public void RecreateOff(int w, int h) {
-        if (this.off != null && this.off.Resize(w, h)) {
-            this.offValid = false;
-            return;
-        }
+        if (this.off != null && this.off.Resize(w, h)) { this.offValid = false; return; }
         Canvas old = this.off;
         this.off = new Canvas(w, h);
         if (old != null) { old.Destroy(); }

@@ -45,9 +45,7 @@ public class FloatingTextPool {
         }
 
         // 显示用文本：纯文本 + 暴击标记（例如 "24!"）。自绘 HUD 直接用它，不必解析 text。
-        public string DisplayText() {
-            return this.displayCache != null ? this.displayCache : this.text;
-        }
+        public string DisplayText() { return this.displayCache != null ? this.displayCache : this.text; }
     }
 
     public FloatingItem[] items;
@@ -63,14 +61,10 @@ public class FloatingTextPool {
         this.activeCount = 0;
         this.CritSuffix = "!";
         this.items = new FloatingItem[cap];
-        for (int i = 0; i < cap; i = i + 1) {
-            this.items[i] = new FloatingItem();
-        }
+        for (int i = 0; i < cap; i = i + 1) { this.items[i] = new FloatingItem(); }
     }
 
-    public static FloatingTextPool Create(int capacity) {
-        return new FloatingTextPool(capacity);
-    }
+    public static FloatingTextPool Create(int capacity) { return new FloatingTextPool(capacity); }
 
     public int ActiveCount { get { return activeCount; } }
 
@@ -83,14 +77,8 @@ public class FloatingTextPool {
         int targetIdx = -1;
         double maxProgress = -1.0;
         for (int i = 0; i < capacity; i = i + 1) {
-            if (!items[i].active) {
-                targetIdx = i;
-                break;
-            }
-            if (items[i].timer > maxProgress) {
-                maxProgress = items[i].timer;
-                targetIdx = i;
-            }
+            if (!items[i].active) { targetIdx = i; break; }
+            if (items[i].timer > maxProgress) { maxProgress = items[i].timer; targetIdx = i; }
         }
 
         if (targetIdx < 0) { return; }
@@ -98,9 +86,7 @@ public class FloatingTextPool {
         bool wasActive = items[targetIdx].active;
         FloatingItem item = items[targetIdx];
         item.active = true;
-        if (!wasActive) {
-            activeCount = activeCount + 1;
-        }
+        if (!wasActive) { activeCount = activeCount + 1; }
         item.x = x;
         item.y = y;
         item.text = text;
@@ -138,10 +124,7 @@ public class FloatingTextPool {
             if (!it.active || it.lifetime <= 0.0) { continue; }
 
             it.timer = it.timer + dt;
-            if (it.timer >= it.lifetime) {
-                it.active = false;
-                continue;
-            }
+            if (it.timer >= it.lifetime) { it.active = false; continue; }
 
             // 抛物线阻尼上升
             it.x = it.x + it.vx * dt;

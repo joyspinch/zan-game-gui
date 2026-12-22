@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 using System;
 
 namespace Zan.Game.Graphics.Gpu;
@@ -46,9 +47,7 @@ internal static class GameGpuRenderer {
             SetAlphaMask(gl, true);
             return true;
         }
-        if (!GameGpuState.DepthPrePassActive) {
-            SetAlphaMask(gl, false);
-        }
+        if (!GameGpuState.DepthPrePassActive) { SetAlphaMask(gl, false); }
         bool preserves = opaqueSource || (GameGpuState.BlendEnabled != 0 && gl.HasBlendFuncSeparate);
         if (!preserves) {
             if (surfaceId == GameGpuState.FrameSurface) { framePreservesOpacity = false; }
@@ -74,10 +73,7 @@ internal static class GameGpuRenderer {
         if (y0 < 0L) { y0 = 0L; }
         if (x1 > (long)frame.Width) { x1 = (long)frame.Width; }
         if (y1 > (long)frame.Height) { y1 = (long)frame.Height; }
-        if (frame.ClipW <= 0 || frame.ClipH <= 0 || x1 <= x0 || y1 <= y0) {
-            x = 0; y = 0; w = 0; h = 0;
-            return;
-        }
+        if (frame.ClipW <= 0 || frame.ClipH <= 0 || x1 <= x0 || y1 <= y0) { x = 0; y = 0; w = 0; h = 0; return; }
         x = (int)x0;
         y = frame.Height - (int)y1;
         w = (int)(x1 - x0);
@@ -91,27 +87,19 @@ internal static class GameGpuRenderer {
                 gl.Enable(GlBridge.BLEND);
                 if (gl.HasBlendFuncSeparate) {
                     gl.BlendFuncSeparate(GlBridge.SRC_ALPHA, GlBridge.ONE, GlBridge.ONE, GlBridge.ONE_MINUS_SRC_ALPHA);
-                } else {
-                    gl.BlendFunc(GlBridge.SRC_ALPHA, GlBridge.ONE);
-                }
+                } else { gl.BlendFunc(GlBridge.SRC_ALPHA, GlBridge.ONE); }
             } else if (GameGpuState.BlendEnabled == 1) {
                 gl.Enable(GlBridge.BLEND);
                 if (gl.HasBlendFuncSeparate) {
                     gl.BlendFuncSeparate(GlBridge.SRC_ALPHA, GlBridge.ONE_MINUS_SRC_ALPHA, GlBridge.ONE, GlBridge.ONE_MINUS_SRC_ALPHA);
-                } else {
-                    gl.BlendFunc(GlBridge.SRC_ALPHA, GlBridge.ONE_MINUS_SRC_ALPHA);
-                }
-            } else {
-                gl.Disable(GlBridge.BLEND);
-            }
+                } else { gl.BlendFunc(GlBridge.SRC_ALPHA, GlBridge.ONE_MINUS_SRC_ALPHA); }
+            } else { gl.Disable(GlBridge.BLEND); }
             GameGpuState.CurBlend = GameGpuState.BlendEnabled;
         }
         int effDepthWrite = GameGpuState.DepthPrePassActive ? 0 : GameGpuState.DepthWrite;
         if (GameGpuState.CurDepthWrite != effDepthWrite) {
             GameGpuFrameStats.StateChanges = GameGpuFrameStats.StateChanges + 1;
-            if (gl.HasDepthMask) {
-                gl.DepthMask(effDepthWrite != 0 ? (byte)1 : (byte)0);
-            }
+            if (gl.HasDepthMask) { gl.DepthMask(effDepthWrite != 0 ? (byte)1 : (byte)0); }
             GameGpuState.CurDepthWrite = effDepthWrite;
         }
         if (GameGpuState.CurCull != GameGpuState.CullMode) {
@@ -163,24 +151,16 @@ internal static class GameGpuRenderer {
         if (prog.UCamValid >= 0) { gl.Uniform1i(prog.UCamValid, GameGpuState.CamValid); }
         if (GameGpuState.PointCount > 0) {
             int uniPt = GameGpuState.PointCount < GameGpuState.MaxPointLights ? GameGpuState.PointCount : GameGpuState.MaxPointLights;
-            if (prog.UPointPos >= 0 && gl.HasUniform4fv) {
-                gl.Uniform4fv(prog.UPointPos, uniPt, fb + GameGpuState.OffPointPos);
-            }
-            if (prog.UPointColor >= 0) {
-                gl.Uniform3fv(prog.UPointColor, uniPt, fb + GameGpuState.OffPointColor);
-            }
+            if (prog.UPointPos >= 0 && gl.HasUniform4fv) { gl.Uniform4fv(prog.UPointPos, uniPt, fb + GameGpuState.OffPointPos); }
+            if (prog.UPointColor >= 0) { gl.Uniform3fv(prog.UPointColor, uniPt, fb + GameGpuState.OffPointColor); }
         }
         if (prog.UPointCount >= 0) { gl.Uniform1i(prog.UPointCount, GameGpuState.PointCount); }
         if (prog.UTiledLightOn >= 0) { gl.Uniform1i(prog.UTiledLightOn, tiledOn ? 1 : 0); }
         if (prog.UIblParams >= 0) { gl.Uniform2f(prog.UIblParams, iblOn ? 1.0f : 0.0f, GameGpuIbl.MaxLod); }
         if (GameGpuState.SpotCount > 0) {
             int uniSp = GameGpuState.SpotCount < GameGpuState.MaxLights ? GameGpuState.SpotCount : GameGpuState.MaxLights;
-            if (prog.USpotPos >= 0 && gl.HasUniform4fv) {
-                gl.Uniform4fv(prog.USpotPos, uniSp, fb + GameGpuState.OffSpotPos);
-            }
-            if (prog.USpotDir >= 0 && gl.HasUniform4fv) {
-                gl.Uniform4fv(prog.USpotDir, uniSp, fb + GameGpuState.OffSpotDir);
-            }
+            if (prog.USpotPos >= 0 && gl.HasUniform4fv) { gl.Uniform4fv(prog.USpotPos, uniSp, fb + GameGpuState.OffSpotPos); }
+            if (prog.USpotDir >= 0 && gl.HasUniform4fv) { gl.Uniform4fv(prog.USpotDir, uniSp, fb + GameGpuState.OffSpotDir); }
             if (prog.USpotColor >= 0 && gl.HasUniform4fv) {
                 gl.Uniform4fv(prog.USpotColor, uniSp, fb + GameGpuState.OffSpotColor);
             }
@@ -275,9 +255,7 @@ internal static class GameGpuRenderer {
         int useShadow = (GameGpuState.ShadowReady && GameGpuState.ShadowTex != 0u && allowShadow) ? 1 : 0;
         int useCsm = (useShadow != 0 && GameGpuState.CsmOn != 0) ? 1 : 0;
         if (prog.ShadowVersion != GameGpuState.ShadowVersion || prog.LastUseShadow != (useShadow | (useCsm << 1))) {
-            if (prog.ULightVp >= 0) {
-                gl.UniformMatrix4fv(prog.ULightVp, 1, 0, fb + GameGpuState.OffShadowLightVp);
-            }
+            if (prog.ULightVp >= 0) { gl.UniformMatrix4fv(prog.ULightVp, 1, 0, fb + GameGpuState.OffShadowLightVp); }
             if (prog.UShadowOn >= 0) { gl.Uniform1i(prog.UShadowOn, useShadow); }
             if (prog.UCsmOn >= 0) { gl.Uniform1i(prog.UCsmOn, useCsm); }
             if (useCsm != 0 && prog.UCsmVp >= 0 && GameGpuState.CsmVpBuf != 0) {
@@ -286,12 +264,8 @@ internal static class GameGpuRenderer {
             prog.ShadowVersion = GameGpuState.ShadowVersion;
             prog.LastUseShadow = useShadow | (useCsm << 1);
         }
-        if (prog.UShadowMap >= 0) {
-            GameGpuResources.BindTexUnit(gl, 1, useShadow != 0 ? GameGpuState.ShadowTex : 0u);
-        }
-        if (prog.USkyOccMap >= 0) {
-            GameGpuResources.BindTexUnit(gl, 5, GameGpuState.SkyOccReady ? GameGpuState.SkyOccTex : 0u);
-        }
+        if (prog.UShadowMap >= 0) { GameGpuResources.BindTexUnit(gl, 1, useShadow != 0 ? GameGpuState.ShadowTex : 0u); }
+        if (prog.USkyOccMap >= 0) { GameGpuResources.BindTexUnit(gl, 5, GameGpuState.SkyOccReady ? GameGpuState.SkyOccTex : 0u); }
         if (prog.MatVersion != GameGpuState.MatVersion) {
             GameGpuFrameStats.MaterialUploads = GameGpuFrameStats.MaterialUploads + 1;
             if (prog.UMaterial >= 0) { gl.Uniform2f(prog.UMaterial, GameGpuState.MatMetallic, GameGpuState.MatRoughness); }
@@ -358,9 +332,7 @@ internal static class GameGpuRenderer {
     private static bool GpuBeginTarget(int surfaceId, out GpuFrameInfo frame) {
         if (!GlBridge.GpuBegin(surfaceId, out frame)) { return false; }
         if (GameGpuState.ScaledActive && GameGpuState.ScaledSurface == surfaceId && GameGpuState.ScaledFbo != 0u
-            && frame.Width > 0 && frame.Height > 0) {
-            MapToScaled(ref frame);
-        }
+            && frame.Width > 0 && frame.Height > 0) { MapToScaled(ref frame); }
         return true;
     }
 
@@ -395,15 +367,11 @@ internal static class GameGpuRenderer {
         return dw > 0 && dh > 0 && sw > 0 && sh > 0;
     }
 
-    public static int BeginScaled3D(int surfaceId, float scale) {
-        return BeginScaled3DCore(surfaceId, scale, false);
-    }
+    public static int BeginScaled3D(int surfaceId, float scale) { return BeginScaled3DCore(surfaceId, scale, false); }
 
     // 同 BeginScaled3D，但先把表面现有内容（3D 视口下面的 2D 背景）缩小拷进离屏目标，
     // 上屏放大时背景不丢；合并为单次 GpuBegin..GpuEnd 并走 PrepareFast，避免重复上下文切换与 glGetError 同步。
-    public static int BeginScaled3DPreserve(int surfaceId, float scale) {
-        return BeginScaled3DCore(surfaceId, scale, true);
-    }
+    public static int BeginScaled3DPreserve(int surfaceId, float scale) { return BeginScaled3DCore(surfaceId, scale, true); }
 
     private static int BeginScaled3DCore(int surfaceId, float scale, bool preserve) {
         GameGpuState.EnsureInit();
@@ -510,19 +478,13 @@ internal static class GameGpuRenderer {
         if (GameGpuState.FrameSurface >= 0) { EndFrame3D(); }
         GpuFrameInfo frame;
         if (!GpuBeginTarget(surfaceId, out frame)) { return 0; }
-        if (!GameGpuResources.PrepareFast(frame)) {
-            GlBridge.GpuEndResources(surfaceId);
-            return 0;
-        }
+        if (!GameGpuResources.PrepareFast(frame)) { GlBridge.GpuEndResources(surfaceId); return 0; }
         GameGpuState.InvalidateGlCache();
         GameGpuState.TexCacheGen = GameGpuState.TexCacheGen + 1u;
 
         GlApi gl = GameGpuState.Gl;
         gl.BindFramebuffer(GlBridge.FRAMEBUFFER, frame.Framebuffer);
-        if (!GameGpuResources.DepthReady(surfaceId, frame)) {
-            GlBridge.GpuEndResources(surfaceId);
-            return 0;
-        }
+        if (!GameGpuResources.DepthReady(surfaceId, frame)) { GlBridge.GpuEndResources(surfaceId); return 0; }
         gl.Disable(GlBridge.SCISSOR_TEST);
         if (gl.HasDepthMask) { gl.DepthMask(1); }
         GameGpuState.CurDepthWrite = 1;
@@ -531,9 +493,7 @@ internal static class GameGpuRenderer {
             gl.Clear(GlBridge.COLOR_BUFFER_BIT | GlBridge.DEPTH_BUFFER_BIT);
             GameGpuState.ScaledNeedsClear = false;
             scaledPreservesOpacity = true;
-        } else {
-            gl.Clear(GlBridge.DEPTH_BUFFER_BIT);
-        }
+        } else { gl.Clear(GlBridge.DEPTH_BUFFER_BIT); }
 
         int cx; int cy; int cw; int ch;
         ComputeClip(frame, out cx, out cy, out cw, out ch);
@@ -666,10 +626,7 @@ internal static class GameGpuRenderer {
                 }
             }
         }
-        if (!inFrame) {
-            GlBridge.GpuEnd(surfaceId, preservesOpacity);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (!inFrame) { GlBridge.GpuEnd(surfaceId, preservesOpacity); GameGpuState.InvalidateGlCache(); }
         return result;
     }
 
@@ -758,10 +715,7 @@ internal static class GameGpuRenderer {
                 }
             }
         }
-        if (!inFrame) {
-            GlBridge.GpuEnd(surfaceId, preservesOpacity);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (!inFrame) { GlBridge.GpuEnd(surfaceId, preservesOpacity); GameGpuState.InvalidateGlCache(); }
         return result;
     }
 
@@ -794,10 +748,7 @@ internal static class GameGpuRenderer {
             ComputeClip(frame, out cx, out cy, out cw, out ch);
             clipEmpty = (cw == 0 || ch == 0);
             gl.BindFramebuffer(GlBridge.FRAMEBUFFER, frame.Framebuffer);
-            if (!GameGpuResources.DepthReady(surfaceId, frame)) {
-                GlBridge.GpuEndResources(surfaceId);
-                return 0;
-            }
+            if (!GameGpuResources.DepthReady(surfaceId, frame)) { GlBridge.GpuEndResources(surfaceId); return 0; }
             gl.Viewport(0, 0, frame.Width, frame.Height);
             gl.Enable(GlBridge.SCISSOR_TEST);
             gl.Scissor(cx, cy, cw, ch);
@@ -867,9 +818,7 @@ internal static class GameGpuRenderer {
         } else if (surfaceId == GameGpuState.FrameSurface) {
             frame = GameGpuState.FrameGpu;
             clipEmpty = GameGpuState.FrameClipEmpty;
-        } else {
-            return 0;
-        }
+        } else { return 0; }
         if (clipEmpty) { return 1; }
         if (!GameGpuResources.PrepareFast(frame)) { return 0; }
         GpuMesh mesh = GameGpuResources.FindMesh(meshId, frame.Epoch);
@@ -907,9 +856,7 @@ internal static class GameGpuRenderer {
         } else if (surfaceId == GameGpuState.BatchSurface) {
             frame = GameGpuState.BatchFrame;
             clipEmpty = GameGpuState.BatchClipEmpty;
-        } else {
-            return 0;
-        }
+        } else { return 0; }
         if (clipEmpty) { return 1; }
         if (!GameGpuResources.PrepareFast(frame)) { return 0; }
         GpuMesh mesh = GameGpuResources.FindMesh(meshId, frame.Epoch);
@@ -1014,9 +961,7 @@ internal static class GameGpuRenderer {
         } else if (surfaceId == GameGpuState.BatchSurface) {
             frame = GameGpuState.BatchFrame;
             clipEmpty = GameGpuState.BatchClipEmpty;
-        } else {
-            return 0;
-        }
+        } else { return 0; }
         if (clipEmpty) { return 1; }
         if (!GameGpuResources.PrepareFast(frame)) { return 0; }
         GpuProgram prog = GameGpuResources.GetProgram(false, 2, texture);
@@ -1084,10 +1029,7 @@ internal static class GameGpuRenderer {
         GameGpuState.BatchClipEmpty = false;
         GameGpuState.BatchProg = 0u;
         GameGpuState.BatchTex = 0u;
-        if (ownsGpu) {
-            GlBridge.GpuEnd(surfaceId, batchPreservesOpacity);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (ownsGpu) { GlBridge.GpuEnd(surfaceId, batchPreservesOpacity); GameGpuState.InvalidateGlCache(); }
         return 1;
     }
 
@@ -1130,10 +1072,7 @@ internal static class GameGpuRenderer {
         gl.DepthFunc(GlBridge.LEQUAL);
         gl.Disable(GlBridge.BLEND);
         gl.Disable(GlBridge.CULL_FACE);
-        if (gl.HasPolygonOffset) {
-            gl.Enable(GlBridge.POLYGON_OFFSET_FILL);
-            gl.PolygonOffset(2.0f, 4.0f);
-        }
+        if (gl.HasPolygonOffset) { gl.Enable(GlBridge.POLYGON_OFFSET_FILL); gl.PolygonOffset(2.0f, 4.0f); }
         gl.Clear(GlBridge.DEPTH_BUFFER_BIT);
         GameGpuState.ShadowFrame = frame;
         GameGpuState.ShadowSurface = surfaceId;
@@ -1189,10 +1128,7 @@ internal static class GameGpuRenderer {
         gl.DepthFunc(GlBridge.LEQUAL);
         gl.Disable(GlBridge.BLEND);
         gl.Disable(GlBridge.CULL_FACE);
-        if (gl.HasPolygonOffset) {
-            gl.Enable(GlBridge.POLYGON_OFFSET_FILL);
-            gl.PolygonOffset(2.0f, 4.0f);
-        }
+        if (gl.HasPolygonOffset) { gl.Enable(GlBridge.POLYGON_OFFSET_FILL); gl.PolygonOffset(2.0f, 4.0f); }
         gl.Clear(GlBridge.DEPTH_BUFFER_BIT);
         GameGpuState.ShadowFrame = frame;
         GameGpuState.ShadowSurface = surfaceId;
@@ -1234,9 +1170,7 @@ internal static class GameGpuRenderer {
         gl.Disable(GlBridge.BLEND);
         gl.UseProgram(prog.Program);
         gl.UniformMatrix4fv(prog.ULightVp, 1, 0, vp);
-        if (prog.UWindParams >= 0) {
-            gl.Uniform4f(prog.UWindParams, 0.0f, 1.5f, 0.0f, 1.0f);
-        }
+        if (prog.UWindParams >= 0) { gl.Uniform4f(prog.UWindParams, 0.0f, 1.5f, 0.0f, 1.0f); }
         GameGpuState.CurProg = prog.Program;
         GameGpuState.CurDepthWrite = 1;
         GameGpuState.CurBlend = 0;
@@ -1353,9 +1287,7 @@ internal static class GameGpuRenderer {
         gl.UniformMatrix4fv(prog.UModel, 1, 0, model);
         if (palette) {
             if (!GameGpuResources.BindBonePalette(gl)) { return 0; }
-        } else {
-            gl.UniformMatrix4fv(prog.UBones, GameGpuState.MaxBones, 0, GameGpuState.FloatBuf + GameGpuState.OffBones);
-        }
+        } else { gl.UniformMatrix4fv(prog.UBones, GameGpuState.MaxBones, 0, GameGpuState.FloatBuf + GameGpuState.OffBones); }
         GameGpuResources.BindVao(gl, mesh.Vao);
         GameGpuFrameStats.Draw(1);
         gl.DrawElements(GlBridge.TRIANGLES, mesh.IndexCount, GlBridge.UNSIGNED_SHORT, 0);
@@ -1443,14 +1375,8 @@ internal static class GameGpuRenderer {
     }
 
     internal static void FreeSkyScratch() {
-        if (skySaveVp != 0) {
-            NativeMemory.Free(skySaveVp);
-            skySaveVp = 0;
-        }
-        if (GameGpuState.SkyOccVpBuf != 0) {
-            NativeMemory.Free(GameGpuState.SkyOccVpBuf);
-            GameGpuState.SkyOccVpBuf = 0;
-        }
+        if (skySaveVp != 0) { NativeMemory.Free(skySaveVp); skySaveVp = 0; }
+        if (GameGpuState.SkyOccVpBuf != 0) { NativeMemory.Free(GameGpuState.SkyOccVpBuf); GameGpuState.SkyOccVpBuf = 0; }
     }
 
     public static void SkyOcclusionClear() {
@@ -1484,9 +1410,7 @@ internal static class GameGpuRenderer {
             GpuSkyboxProgram prog = GameGpuResources.GetSkyboxProgram();
             GlApi gl = GameGpuState.Gl;
             if (prog != null) {
-                if (GameGpuResources.PostVao == 0u) {
-                    GameGpuResources.PostVao = GlBridge.GenOne(gl.GenVertexArrays);
-                }
+                if (GameGpuResources.PostVao == 0u) { GameGpuResources.PostVao = GlBridge.GenOne(gl.GenVertexArrays); }
                 if (GameGpuResources.PostVao != 0u) {
                     int cx; int cy; int cw; int ch;
                     ComputeClip(frame, out cx, out cy, out cw, out ch);
@@ -1504,9 +1428,7 @@ internal static class GameGpuRenderer {
                         if (inFrame) {
                             gl.Enable(GlBridge.DEPTH_TEST);
                             gl.DepthFunc(GlBridge.LEQUAL);
-                        } else {
-                            gl.Disable(GlBridge.DEPTH_TEST);
-                        }
+                        } else { gl.Disable(GlBridge.DEPTH_TEST); }
                         if (gl.HasDepthMask) { gl.DepthMask(0); }
                         gl.Disable(GlBridge.BLEND);
 
@@ -1547,16 +1469,11 @@ internal static class GameGpuRenderer {
                 }
             }
         }
-        if (!inFrame) {
-            GameGpuState.InvalidateGlCache();
-            GlBridge.GpuEnd(surfaceId, true);
-        }
+        if (!inFrame) { GameGpuState.InvalidateGlCache(); GlBridge.GpuEnd(surfaceId, true); }
         return result;
     }
 
-    private static void gl0Bind(GpuFrameInfo frame) {
-        GameGpuState.Gl.BindFramebuffer(GlBridge.FRAMEBUFFER, frame.Framebuffer);
-    }
+    private static void gl0Bind(GpuFrameInfo frame) { GameGpuState.Gl.BindFramebuffer(GlBridge.FRAMEBUFFER, frame.Framebuffer); }
 
     // 多级泛光（独立通道，可在 PostProcess3D 之前调用）。threshold 为线性亮度阈值（0.6~1.0），
     // knee 为软阈值宽度，intensity 叠加强度，radius 升采样扩散（1 左右）。
@@ -1779,10 +1696,7 @@ internal static class GameGpuRenderer {
                     srcW = GameGpuState.ScaledW;
                     srcH = GameGpuState.ScaledH;
                 }
-            } else if (GameGpuResources.PostTargetReady(frame)) {
-                srcReady = true;
-                srcTex = GameGpuResources.PostTex;
-            }
+            } else if (GameGpuResources.PostTargetReady(frame)) { srcReady = true; srcTex = GameGpuResources.PostTex; }
             if (prog != null && srcReady) {
                 int cx; int cy; int cw; int ch;
                 ComputeClip(frame, out cx, out cy, out cw, out ch);
@@ -1806,10 +1720,7 @@ internal static class GameGpuRenderer {
                     gl.Viewport(0, 0, frame.Width, frame.Height);
                     if (cx == 0 && cy == 0 && cw == frame.Width && ch == frame.Height) {
                         if (frame.Framebuffer != 0u) { GlBridge.InvalidateColorDepthAttachments(gl); }
-                    } else {
-                        gl.Enable(GlBridge.SCISSOR_TEST);
-                        gl.Scissor(cx, cy, cw, ch);
-                    }
+                    } else { gl.Enable(GlBridge.SCISSOR_TEST); gl.Scissor(cx, cy, cw, ch); }
                     gl.UseProgram(prog.Program);
                     gl.ActiveTexture(GlBridge.TEXTURE0);
                     gl.BindTexture(GlBridge.TEXTURE_2D, srcTex);
@@ -1885,14 +1796,72 @@ internal static class GameGpuRenderer {
                 }
             }
         }
-        if (useScaledSrc) {
-            GameGpuState.ScaledActive = false;
-            GameGpuState.ScaledSurface = -1;
-        }
+        if (useScaledSrc) { GameGpuState.ScaledActive = false; GameGpuState.ScaledSurface = -1; }
         GameGpuState.InvalidateGlCache();
-        if (!inFrame) {
-            GlBridge.GpuEnd(surfaceId, useScaledSrc ? scaledPreservesOpacity : true);
-        }
+        if (!inFrame) { GlBridge.GpuEnd(surfaceId, useScaledSrc ? scaledPreservesOpacity : true); }
         return result;
     }
 }
+
+#else
+using System;
+
+namespace Zan.Game.Graphics.Gpu;
+
+internal static class GameGpuRenderer {
+    public static int BeginScaled3D(int surfaceId, float scale) { return 0; }
+    public static int BeginScaled3DPreserve(int surfaceId, float scale) { return 0; }
+    public static int BeginOffscreen3D(int surfaceId) { return GameNativeRhi3D.BeginFrame3D(surfaceId); }
+    public static bool ScaledTargetActive(int surfaceId) { return false; }
+    public static void EndScaled3D(int surfaceId) { }
+    public static int BeginFrame3D(int surfaceId) { return GameNativeRhi3D.BeginFrame3D(surfaceId); }
+    public static void EndFrame3D() { GameNativeRhi3D.EndFrame3D(); }
+    public static int Draw3DEx(int surfaceId, int meshId, nint mvp, nint model, int color, string texture) {
+        return GameNativeRhi3D.Draw3DEx(surfaceId, meshId, mvp, model, color, texture);
+    }
+    public static int Draw3D(int surfaceId, int meshId, nint mvp, int color, string texture) {
+        return GameNativeRhi3D.Draw3D(surfaceId, meshId, mvp, color, texture);
+    }
+    public static int Draw3DSkinned(int surfaceId, int meshId, nint mvp, nint model, int color, string texture) {
+        return GameNativeRhi3D.Draw3DSkinned(surfaceId, meshId, mvp, model, color, texture);
+    }
+    public static int Draw3DBatchBegin(int surfaceId) { return GameNativeRhi3D.Draw3DBatchBegin(surfaceId); }
+    public static int Draw3DBatch(int surfaceId, int meshId, string texture, nint instances, int count) {
+        return GameNativeRhi3D.Draw3DBatch(surfaceId, meshId, texture, instances, count);
+    }
+    public static int Draw3DBatchLit(int surfaceId, int meshId, string texture, nint vp, nint instances, int count) {
+        return GameNativeRhi3D.Draw3DBatchLit(surfaceId, meshId, texture, vp, instances, count);
+    }
+    public static int Draw3DBatchEnd(int surfaceId) { return GameNativeRhi3D.Draw3DBatchEnd(surfaceId); }
+    public static int ShadowBegin(int surfaceId, int mapSize, nint lightVp) { return 0; }
+    public static int CsmBegin(int surfaceId, int cascadeSize, nint vp0, nint vp1, nint vp2) { return 0; }
+    public static int CsmSetCascade(int surfaceId, int cascadeIdx) { return 0; }
+    public static int DepthPrePassBegin(int surfaceId, nint vp) { return 0; }
+    public static int DepthPrePassDrawBatch(int surfaceId, int meshId, nint instances, int count) { return 0; }
+    public static void DepthPrePassEnd(int surfaceId) { }
+    public static void DepthPrePassRelease(int surfaceId) { }
+    public static int ShadowDraw(int surfaceId, int meshId, nint model) { return 0; }
+    public static int ShadowDrawBatch(int surfaceId, int meshId, nint instances, int count) { return 0; }
+    public static int ShadowDrawSkinned(int surfaceId, int meshId, nint model) { return 0; }
+    public static int ShadowEnd(int surfaceId) { return 0; }
+    public static int SkyOcclusionBegin(int surfaceId, int mapSize, nint downVp) { return 0; }
+    public static int SkyOcclusionEnd(int surfaceId) { return 0; }
+    public static void SkyOcclusionClear() { }
+    public static void ShadowClear() { }
+    public static int Skybox3D(int surfaceId, nint camBasis9, float tanHalfFov, float aspect,
+                               nint sunDir3, nint topRgb3, nint horizonRgb3, nint groundRgb3) {
+        return GameNativeRhi3D.Skybox3D(surfaceId, camBasis9, tanHalfFov, aspect, sunDir3, topRgb3, horizonRgb3, groundRgb3);
+    }
+    public static int Bloom3D(int surfaceId, float threshold, float knee, float intensity, float radius) { return 1; }
+    public static int ScreenLighting3D(int surfaceId, nint vp, nint invVp, float camX, float camY, float camZ,
+                                       float aoRadius, float aoStrength, float aoMaxDist,
+                                       float volDensity, float volStrength, float volMaxDist, int volSteps) { return 1; }
+    public static int ScreenLighting3DEx(int surfaceId, nint vp, nint invVp, float camX, float camY, float camZ,
+                                         float aoRadius, float aoStrength, float aoMaxDist,
+                                         float volDensity, float volStrength, float volMaxDist, int volSteps, bool halfRes) { return 1; }
+    public static int PostProcess3D(int surfaceId, float exposure, int tonemapMode,
+                                    float vignette, float bloomThreshold, float bloomIntensity) {
+        return GameNativeRhi3D.PostProcess3D(surfaceId, exposure, tonemapMode, vignette, bloomThreshold, bloomIntensity);
+    }
+}
+#endif

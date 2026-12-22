@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 using System;
 using System.Text;
 using Zan.Gui.Graphics.Gl;
@@ -182,3 +183,5 @@ internal sealed class GlApi {
         return g;
     }
 }
+
+#endif

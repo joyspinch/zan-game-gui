@@ -58,7 +58,5 @@ public partial class GuiHost {
         Action<GuiHost, int> onFixedUpdate,
         Action<GuiHost, int> onUpdate,
         Action<GuiHost, Canvas, double> onRender
-    ) {
-        return this.Run(new DelegateGuiHostLoop(null, onFixedUpdate, onUpdate, onRender, null));
-    }
+    ) { return this.Run(new DelegateGuiHostLoop(null, onFixedUpdate, onUpdate, onRender, null)); }
 }

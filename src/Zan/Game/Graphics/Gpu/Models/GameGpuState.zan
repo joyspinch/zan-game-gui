@@ -183,9 +183,7 @@ internal static class GameGpuState {
 
     // O(1) 缓存判定当前是否有任意片元 VFX / 裁剪面 / 高度雾启用；无 VFX 时自动走精简着色器变体。
     public static bool IsVfxActive() {
-        if (vfxEvalVfxVer == VfxVersion && vfxEvalLightVer == LightVersion) {
-            return vfxEvalActive;
-        }
+        if (vfxEvalVfxVer == VfxVersion && vfxEvalLightVer == LightVersion) { return vfxEvalActive; }
         bool active = (RimR + RimG + RimB) > 0.0001f
             || ToonBands >= 2.0f
             || DissolveThresh > 0.0001f
@@ -218,7 +216,9 @@ internal static class GameGpuState {
     }
 
     // GL 镜像缓存与会话状态
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
     public static GlApi Gl;
+#endif
     public static ulong Epoch;
     public static int FrameSurface = -1;
     public static GpuFrameInfo FrameGpu;
@@ -316,9 +316,7 @@ internal static class GameGpuState {
         // 单位矩阵：ShadowLightVp、IdentityMat4 及全部 64 块骨骼
         WriteIdentity(f, OffShadowLightVp / 4);
         WriteIdentity(f, OffIdentityMat4 / 4);
-        for (int i = 0; i < MaxBones; i = i + 1) {
-            WriteIdentity(f, OffBones / 4 + i * 16);
-        }
+        for (int i = 0; i < MaxBones; i = i + 1) { WriteIdentity(f, OffBones / 4 + i * 16); }
         CurTex = new long[10];
         CsmVpBuf = NativeMemory.Alloc(CsmCascades * 64);
         NativeMemory.Fill(CsmVpBuf, 0, CsmCascades * 64);
@@ -327,9 +325,7 @@ internal static class GameGpuState {
         PointLightTexDirty = true;
         InvalidateGlCache();
         TexCache = new TexCacheEntry[TexCacheCap];
-        for (int i = 0; i < TexCacheCap; i = i + 1) {
-            TexCache[i] = new TexCacheEntry();
-        }
+        for (int i = 0; i < TexCacheCap; i = i + 1) { TexCache[i] = new TexCacheEntry(); }
         sprites = new List<string>();
         spriteMap = new Dictionary<string, int>();
     }
@@ -357,58 +353,14 @@ internal static class GameGpuState {
 
     // ---- 2D 精灵烘焙与批量提交 ----
 
-    public static int SpriteHandle(string key) {
-        EnsureInit();
-        if (key == null || key.Length == 0 || key.Length >= 512) { return 0; }
-        int existing = 0;
-        if (spriteMap.TryGetValue(key, out existing)) { return existing; }
-        if (sprites.Count >= SpriteCap) { return 0; }
-        BitmapView bv;
-        if (!GlBridge.ReadBitmap(GlBridge.ImageGet(key), out bv)) { return 0; }
-        sprites.Add(key);
-        int h = sprites.Count;
-        spriteMap[key] = h;
-        return h;
-    }
+    public static int SpriteHandle(string key) { return Zan.Game.Graphics.GameSpriteTable.SpriteHandle(key); }
 
     public static int BakeSprite(string key, int surfaceId, int x, int y, int width, int height) {
-        EnsureInit();
-        if (key == null || key.Length == 0) { return 0; }
-        string fullKey = key.StartsWith("mem:") ? key : ("mem:" + key);
-        if (fullKey.Length >= 512) { return 0; }
-        int existing = 0;
-        bool hasExisting = spriteMap.TryGetValue(fullKey, out existing);
-        if (!hasExisting && sprites.Count >= SpriteCap) { return 0; }
-        BitmapView src;
-        if (!GlBridge.ReadBitmap(GlBridge.SurfaceBitmap(surfaceId), out src)) { return 0; }
-        long bx = x;
-        long by = y;
-        long bw = width > 0 ? width : src.Width;
-        long bh = height > 0 ? height : src.Height;
-        if (bx < 0) { bw = bw + bx; bx = 0; }
-        if (by < 0) { bh = bh + by; by = 0; }
-        if (bx >= src.Width || by >= src.Height) { return 0; }
-        if (bw > src.Width - bx) { bw = src.Width - bx; }
-        if (bh > src.Height - by) { bh = src.Height - by; }
-        if (bw <= 0 || bh <= 0) { return 0; }
-        nint slice = src.Pixels + (nint)((by * (long)src.Stride + bx) * 4L);
-        if (GlBridge.ImageRegisterArgb(fullKey, slice, (int)bw, (int)bh, src.Stride) <= 0) {
-            return 0;
-        }
-        if (hasExisting) { return existing; }
-        sprites.Add(fullKey);
-        int h = sprites.Count;
-        spriteMap[fullKey] = h;
-        return h;
+        return Zan.Game.Graphics.GameSpriteTable.BakeSprite(key, surfaceId, x, y, width, height);
     }
 
     public static void SpriteBatch(int surfaceId, int handle, nint quads, int count) {
-        EnsureInit();
-        if (quads == 0 || count <= 0 || handle <= 0 || handle > sprites.Count) { return; }
-        nint bmpPtr = GlBridge.ImageGet(sprites[handle - 1]);
-        BitmapView bv;
-        if (!GlBridge.ReadBitmap(bmpPtr, out bv)) { return; }
-        GlBridge.BlitPixelsBatch(surfaceId, bmpPtr, quads, count);
+        Zan.Game.Graphics.GameSpriteTable.SpriteBatch(surfaceId, handle, quads, count);
     }
 
     // ---- 核心 3D 状态 Setter（全量 compare-before-write 维护脏版本号）----
@@ -439,9 +391,7 @@ internal static class GameGpuState {
             NativeMemory.Copy(FloatBuf + OffLightColor, colors, count * 12);
         }
         LightCount = count;
-        if (ambient != 0) {
-            NativeMemory.Copy(FloatBuf + OffAmbient, ambient, 12);
-        }
+        if (ambient != 0) { NativeMemory.Copy(FloatBuf + OffAmbient, ambient, 12); }
         LightVersion = LightVersion + 1u;
         return 1;
     }
@@ -449,18 +399,18 @@ internal static class GameGpuState {
     public static int SetBlend3D(int enabled, int depthWrite) {
         BlendEnabled = (enabled == 2) ? 2 : (enabled != 0 ? 1 : 0);
         DepthWrite = depthWrite != 0 ? 1 : 0;
-        if (BatchSurface >= 0 && Gl != null) {
-            GameGpuRenderer.ApplyBlendState(Gl);
-        }
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
+        if (BatchSurface >= 0 && Gl != null) { GameGpuRenderer.ApplyBlendState(Gl); }
+#endif
         return 1;
     }
 
     public static int SetCull3D(int mode) {
         if (mode < 0 || mode > 2) { return 0; }
         CullMode = mode;
-        if (BatchSurface >= 0 && Gl != null) {
-            GameGpuRenderer.ApplyBlendState(Gl);
-        }
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
+        if (BatchSurface >= 0 && Gl != null) { GameGpuRenderer.ApplyBlendState(Gl); }
+#endif
         return 1;
     }
 
@@ -604,6 +554,7 @@ internal static class GameGpuState {
     }
 
     // 查询驱动顶点 uniform 预算并换算骨骼上限（每个 GL 上下文纪元查一次）。
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
     public static int ResolveSkinBoneLimit(GlApi gl) {
         if (gl == null || !gl.HasGetIntegerv) { return SkinningLimits3D.MinBones; }
         ulong epoch = Epoch;
@@ -625,13 +576,13 @@ internal static class GameGpuState {
         return SkinBoneLimit;
     }
 
+#endif
+
     public static int SetBones3D(int count, nint matrices16) {
         EnsureInit();
         if (count < 0 || count > MaxBones) { return 0; }
         if (count > 0 && matrices16 == 0) { return 0; }
-        if (count > 0) {
-            NativeMemory.Copy(FloatBuf + OffBones, matrices16, count * 64);
-        }
+        if (count > 0) { NativeMemory.Copy(FloatBuf + OffBones, matrices16, count * 64); }
         if (count < BoneCount) {
             for (int i = count; i < BoneCount; i = i + 1) {
                 NativeMemory.Copy(FloatBuf + OffBones + i * 64, FloatBuf + OffIdentityMat4, 64);

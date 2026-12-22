@@ -71,10 +71,7 @@ public class SettingsOverlay {
     public void SetCloseText(string t) { this.closeText = t; }
 
     // 浮层根控件：宿主挂到窗口上即可（首次调用时构建控件树）。
-    public Panel Root() {
-        this.Build();
-        return this.root;
-    }
+    public Panel Root() { this.Build(); return this.root; }
 
     public bool IsOpen() { return this.open; }
 
@@ -85,10 +82,7 @@ public class SettingsOverlay {
         if (this.built) { this.root.visible = on; }
     }
 
-    public bool Toggle() {
-        this.SetOpen(!this.open);
-        return this.open;
-    }
+    public bool Toggle() { this.SetOpen(!this.open); return this.open; }
 
     // 保留给自管帧循环的轻量同步点；按钮动作已在路由 Click 中执行。
     public void Tick() {

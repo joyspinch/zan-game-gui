@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GameGpuTiledLights.zan: OpenGL 4.3 / ES 3.1 Tiled Forward+ 分簇光源剔除（16×16 屏幕瓦片，最高 512 盏动态点光）。
 //
 // 原理：
@@ -32,9 +33,7 @@ internal static class GameGpuTiledLights {
     private static int uNearFar = -1;
     private static int uUseDepth = -1;
 
-    public static bool IsSupported() {
-        return GuiGlBindings.HasComputeIndirect && GuiGlBindings.HasImageLoadStore;
-    }
+    public static bool IsSupported() { return GuiGlBindings.HasComputeIndirect && GuiGlBindings.HasImageLoadStore; }
 
     public static void Reset(bool deleteGl) {
         if (deleteGl) {
@@ -174,10 +173,7 @@ internal static class GameGpuTiledLights {
 
     private static bool EnsureTileGridTexture(int tx, int ty) {
         if (TileGridTex != 0U && TilesX == tx && TilesY == ty) { return true; }
-        if (TileGridTex != 0U) {
-            GuiGlBindings.DeleteTexture(TileGridTex);
-            TileGridTex = 0U;
-        }
+        if (TileGridTex != 0U) { GuiGlBindings.DeleteTexture(TileGridTex); TileGridTex = 0U; }
         uint tex = GuiGlBindings.GenTexture();
         if (tex == 0U) { return false; }
         GuiGlBindings.ActiveTexture(GuiGlBindings.GlTexture0);
@@ -214,9 +210,7 @@ internal static class GameGpuTiledLights {
         Ready = false;
         GameGpuState.TiledLightOn = 0;
         if (!IsSupported() || GameGpuState.PointCount <= 0 || viewColMajor == (nint)0 || invProjColMajor == (nint)0
-            || surfaceId < 0 || surfaceId != GameGpuState.FrameSurface || GameGpuState.FrameClipEmpty) {
-            return false;
-        }
+            || surfaceId < 0 || surfaceId != GameGpuState.FrameSurface || GameGpuState.FrameClipEmpty) { return false; }
         GpuFrameInfo frame = GameGpuState.FrameGpu;
         if (!GameGpuResources.PrepareFast(frame) || frame.Width <= 0 || frame.Height <= 0) { return false; }
         GlApi gl = GameGpuState.Gl;
@@ -277,3 +271,20 @@ internal static class GameGpuTiledLights {
         return true;
     }
 }
+
+#else
+using System;
+
+namespace Zan.Game.Graphics.Gpu;
+
+internal static class GameGpuTiledLights {
+    public static bool Ready;
+    public static bool IsSupported() { return false; }
+    public static void Reset(bool deleteGl) { Ready = false; GameGpuState.TiledLightOn = 0; }
+    public static bool WriteInversePerspectiveColMajor(nint dstColMajor, float m00, float m11, float m22, float m23, float m32) {
+        return false;
+    }
+    public static bool CullForCurrentFrame(int surfaceId, nint viewColMajor, nint invProjColMajor,
+                                           float nearPlane, float farPlane, bool useDepthBounds) { return false; }
+}
+#endif

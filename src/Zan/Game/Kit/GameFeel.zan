@@ -6,7 +6,6 @@ namespace Zan.Game.Kit;
 // 游戏手感与打击感核心反馈中枢（GameFeel）。
 // 包含创伤衰减震屏模型（ScreenShake）与打击停顿（HitStop）。
 public class GameFeel {
-
     // 创伤衰减屏幕震荡器（基于行业标准 Trauma Model）。
     // 震动能量 = Trauma^2，使大爆炸剧烈震动、小受击轻微颤抖，
     // 多次连续受击平滑叠加且永不溢出边界。
@@ -34,9 +33,7 @@ public class GameFeel {
             this.currentAngleDeg = 0.0;
         }
 
-        public static ScreenShake Create() {
-            return new ScreenShake();
-        }
+        public static ScreenShake Create() { return new ScreenShake(); }
 
         public double Trauma { get { return trauma; } }
         public double OffsetX { get { return currentOffsetX; } }
@@ -94,22 +91,15 @@ public class GameFeel {
         public double freezeTimer;
         public double timeScale;
 
-        public HitStop() {
-            this.freezeTimer = 0.0;
-            this.timeScale = 1.0;
-        }
+        public HitStop() { this.freezeTimer = 0.0; this.timeScale = 1.0; }
 
-        public static HitStop Create() {
-            return new HitStop();
-        }
+        public static HitStop Create() { return new HitStop(); }
 
         public bool IsFrozen { get { return freezeTimer > 0.0; } }
 
         // 触发顿帧（单位：秒。轻击一般 0.04~0.06s，重击大招一般 0.1~0.15s）。
         public void Freeze(double durationSec) {
-            if (durationSec > freezeTimer) {
-                freezeTimer = durationSec;
-            }
+            if (durationSec > freezeTimer) { freezeTimer = durationSec; }
         }
 
         // 步进更新。返回 true 表示当前帧处于停顿冻结状态（调用方应跳过实体移动与物理结算）。

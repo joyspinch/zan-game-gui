@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 using System;
 using Zan.Gui.Graphics.Gl;
 
@@ -12,9 +13,7 @@ internal static class GameGpuShaders {
         return "#version 330 core\n#define ZAN_MOBILE_GLES 0\n#define ZAN_HIGHP\n";
     }
 
-    public static string GlslFsHeader(GlApi gl) {
-        return GlslFsHeader(gl, false);
-    }
+    public static string GlslFsHeader(GlApi gl) { return GlslFsHeader(gl, false); }
 
     public static string GlslFsHeader(GlApi gl, bool fastNoVfx) {
         string vfxDef = fastNoVfx ? "#define ZAN_FAST_NO_VFX 1\n" : "#define ZAN_FAST_NO_VFX 0\n";
@@ -1208,3 +1207,5 @@ internal static class GameGpuShaders {
             + "}\n";
     }
 }
+
+#endif

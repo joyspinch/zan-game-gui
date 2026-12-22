@@ -54,15 +54,10 @@ public class Entity {
     public int SortLayer { get { return sortLayer; } set { sortLayer = value; } }
 
     // 标记并销毁该实体，下一帧从场景中移除。
-    public void Destroy() {
-        this.isAlive = false;
-    }
+    public void Destroy() { this.isAlive = false; }
 
     // 记录当前帧历史坐标，准备开始物理步进计算。
-    public void SnapshotHistory() {
-        this.prevX = this.x;
-        this.prevY = this.y;
-    }
+    public void SnapshotHistory() { this.prevX = this.x; this.prevY = this.y; }
 
     // 实体被加入场景时触发。
     public virtual void OnAwake(Scene scene) {}

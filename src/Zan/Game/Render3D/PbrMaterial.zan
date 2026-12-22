@@ -29,8 +29,5 @@ public class PbrMaterial {
         c.SetPbrMaps3D(this.Orm, this.Orm != "" ? 1.0f : 0.0f);
     }
 
-    public static void Unbind(Canvas c) {
-        c.SetNormalMap3D("", 0.0f);
-        c.SetPbrMaps3D("", 0.0f);
-    }
+    public static void Unbind(Canvas c) { c.SetNormalMap3D("", 0.0f); c.SetPbrMaps3D("", 0.0f); }
 }

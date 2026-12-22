@@ -12,18 +12,12 @@ public class MobileHudOverlay {
         return (ca << 24) | (r << 16) | (g << 8) | b;
     }
 
-    static int AlphaOf(int baseA, float opacity, float mul) {
-        return Math.Clamp((int)((float)baseA * opacity * mul), 0, 255);
-    }
+    static int AlphaOf(int baseA, float opacity, float mul) { return Math.Clamp((int)((float)baseA * opacity * mul), 0, 255); }
 
     public static void Draw(Canvas c, MobileControlPad pad) {
         if (c == null || pad == null) { return; }
-        for (int i = 0; i < pad.Sticks.Count; i = i + 1) {
-            DrawStick(c, pad.Sticks[i], false);
-        }
-        for (int i = 0; i < pad.Buttons.Count; i = i + 1) {
-            DrawButton(c, pad.Buttons[i], false);
-        }
+        for (int i = 0; i < pad.Sticks.Count; i = i + 1) { DrawStick(c, pad.Sticks[i], false); }
+        for (int i = 0; i < pad.Buttons.Count; i = i + 1) { DrawButton(c, pad.Buttons[i], false); }
     }
 
     public static void DrawStick(Canvas c, VirtualStick s, bool editMode) {
@@ -195,9 +189,7 @@ public class MobileHudOverlay {
             c.FillCircle(cx, cy, r, bgCol);
             if (lit || isFire) {
                 c.FillRadial(cx, cy, r, Argb(255, accentR, accentG, accentB), AlphaOf(lit ? 140 : 62, op, mul));
-            } else {
-                c.FillRadial(cx, cy - r / 3, r, Argb(255, 180, 206, 228), AlphaOf(34, op, mul));
-            }
+            } else { c.FillRadial(cx, cy - r / 3, r, Argb(255, 180, 206, 228), AlphaOf(34, op, mul)); }
             c.DrawCircle(cx, cy, r, outerBorder, thick);
             if (r >= 20) {
                 c.DrawCircle(cx, cy, Math.Max(8, r - CDraw.MapW(4)), Argb(AlphaOf(lit ? 115 : 52, op, mul), 235, 242, 248), Math.Max(1, CDraw.MapW(1)));
@@ -324,12 +316,8 @@ public class MobileHudOverlay {
         }
 
         // 绘制所有控件（含隐藏态幽灵预览）
-        for (int i = 0; i < pad.Sticks.Count; i = i + 1) {
-            DrawStick(c, pad.Sticks[i], true);
-        }
-        for (int i = 0; i < pad.Buttons.Count; i = i + 1) {
-            DrawButton(c, pad.Buttons[i], true);
-        }
+        for (int i = 0; i < pad.Sticks.Count; i = i + 1) { DrawStick(c, pad.Sticks[i], true); }
+        for (int i = 0; i < pad.Buttons.Count; i = i + 1) { DrawButton(c, pad.Buttons[i], true); }
 
         // 选中控件高亮框与四角句柄
         float scx = ed.SelectedCenterX(pad);
@@ -338,16 +326,10 @@ public class MobileHudOverlay {
         float halfH = 32.0f;
         if (ed.SelectedId == "stick") {
             VirtualStick st = pad.PrimaryStick();
-            if (st != null) {
-                halfW = st.Radius + 8.0f;
-                halfH = st.Radius + 8.0f;
-            }
+            if (st != null) { halfW = st.Radius + 8.0f; halfH = st.Radius + 8.0f; }
         } else {
             TouchButton sb = pad.Button(ed.SelectedId);
-            if (sb != null) {
-                halfW = sb.W * 0.5f + 7.0f;
-                halfH = sb.H * 0.5f + 7.0f;
-            }
+            if (sb != null) { halfW = sb.W * 0.5f + 7.0f; halfH = sb.H * 0.5f + 7.0f; }
         }
         int bx0 = CDraw.MapX((int)(scx - halfW));
         int by0 = CDraw.MapY((int)(scy - halfH));

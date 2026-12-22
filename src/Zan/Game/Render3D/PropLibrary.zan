@@ -161,20 +161,14 @@ public class PropLibrary {
             int mi = pr.MaterialIndex;
             bool attached = false;
             for (int b = 0; b < merged.Count; b = b + 1) {
-                if (mergedMatIdx[b] == mi && merged[b].AppendFrom(pr.Mesh)) {
-                    attached = true;
-                    break;
-                }
+                if (mergedMatIdx[b] == mi && merged[b].AppendFrom(pr.Mesh)) { attached = true; break; }
             }
             if (!attached) {
                 Mesh3D bucket = new Mesh3D();
                 if (bucket.AppendFrom(pr.Mesh)) {
                     merged.Add(bucket);
                     mergedMatIdx.Add(mi);
-                } else {
-                    merged.Add(pr.Mesh);
-                    mergedMatIdx.Add(mi);
-                }
+                } else { merged.Add(pr.Mesh); mergedMatIdx.Add(mi); }
             }
         }
         for (int i = 0; i < merged.Count; i = i + 1) {
@@ -200,9 +194,7 @@ public class PropLibrary {
     }
 
     // glTF 纹理索引 → 已注册的纹理键（首次注册解码）。
-    public static string TextureKey(PropAsset p, int texIndex) {
-        return PropLibrary.TextureKey(p, texIndex, 0);
-    }
+    public static string TextureKey(PropAsset p, int texIndex) { return PropLibrary.TextureKey(p, texIndex, 0); }
 
     public static string TextureKey(PropAsset p, int texIndex, int maxDim) {
         GltfModel m = p.Model;
@@ -238,9 +230,7 @@ public class PropLibrary {
     }
 
     // 主 Pass（在 BeginFrame3D..EndFrame3D 内调用）。
-    public void Draw(Canvas c, Mat4 vp) {
-        this.DrawCulled(c, vp, 0.0f, 0.0f, 0.0f, false);
-    }
+    public void Draw(Canvas c, Mat4 vp) { this.DrawCulled(c, vp, 0.0f, 0.0f, 0.0f, false); }
 
     public void DrawCulled(Canvas c, Mat4 vp, float camX, float camY, float camZ) {
         this.DrawCulled(c, vp, camX, camY, camZ, true);

@@ -13,10 +13,7 @@ public class CDraw {
     public static int originY;
 
     // 设置本帧舞台绘制的画布原点；模板 Render 开头调用一次。
-    public static void Origin(int x, int y) {
-        CDraw.originX = x;
-        CDraw.originY = y;
-    }
+    public static void Origin(int x, int y) { CDraw.originX = x; CDraw.originY = y; }
 
     // 桌面窗口跟随视口（StageViewport）：逻辑坐标 → 设备画布的等比
     // 映射，单轴延伸——短轴贴设计尺寸、长轴按窗口比例延展逻辑空间
@@ -47,14 +44,8 @@ public class CDraw {
     }
 
     // 设备 → 逻辑（指针坐标回舞台空间；GuiHost.MouseX/Y 用）。
-    public static int UnmapX(int v) {
-        int s = CDraw.vpS > 0 ? CDraw.vpS : 65536;
-        return ((v - CDraw.vpX) << 16) / s;
-    }
-    public static int UnmapY(int v) {
-        int s = CDraw.vpS > 0 ? CDraw.vpS : 65536;
-        return ((v - CDraw.vpY) << 16) / s;
-    }
+    public static int UnmapX(int v) { int s = CDraw.vpS > 0 ? CDraw.vpS : 65536; return ((v - CDraw.vpX) << 16) / s; }
+    public static int UnmapY(int v) { int s = CDraw.vpS > 0 ? CDraw.vpS : 65536; return ((v - CDraw.vpY) << 16) / s; }
 
     // 桌面窗口跟随：内容区 [contentTopPx, 画布底) 等比铺满逻辑
     // designW×designH——缩放取短轴，长轴延展成更大的逻辑空间（不
@@ -89,9 +80,7 @@ public class CDraw {
     }
 
     // 画布颜色是 0xAARRGGBB。
-    public static int Argb(int a, int r, int g, int b) {
-        return (a << 24) | (r << 16) | (g << 8) | b;
-    }
+    public static int Argb(int a, int r, int g, int b) { return (a << 24) | (r << 16) | (g << 8) | b; }
 
     public static void FillRect(Canvas c, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0 || color == 0 || (color & 0xFF000000) == 0) { return; }
@@ -154,18 +143,14 @@ public class CDraw {
             byte[] b = File.ReadAllBytes(path);
             if (b == null || b.Length == 0 || (long)b.Length > CDraw.MaxImageFileBytes) { return null; }
             return b;
-        } catch (Exception) {
-            return null;
-        }
+        } catch (Exception) { return null; }
     }
 
     public static string BlitSource(Canvas c, string path) {
         if (path == null) { return null; }
         if (CDraw.IsMemKey(path)) { return path; }
         if (path == CDraw.lastSrcPath && CDraw.lastSrcKey != "") { return CDraw.lastSrcKey; }
-        if (CDraw.blitSources == null) {
-            CDraw.blitSources = new Dictionary<string, string>();
-        }
+        if (CDraw.blitSources == null) { CDraw.blitSources = new Dictionary<string, string>(); }
         string cached;
         if (CDraw.blitSources.TryGetValue(path, out cached) && cached != "") {
             CDraw.lastSrcPath = path;
@@ -186,12 +171,8 @@ public class CDraw {
     public static string TryBlitSource(Canvas c, string path) {
         if (path == null || path == "") { return null; }
         if (CDraw.IsMemKey(path)) { return path; }
-        if (path == CDraw.lastSrcPath) {
-            return CDraw.lastSrcKey != "" ? CDraw.lastSrcKey : null;
-        }
-        if (CDraw.blitSources == null) {
-            CDraw.blitSources = new Dictionary<string, string>();
-        }
+        if (path == CDraw.lastSrcPath) { return CDraw.lastSrcKey != "" ? CDraw.lastSrcKey : null; }
+        if (CDraw.blitSources == null) { CDraw.blitSources = new Dictionary<string, string>(); }
         string cached;
         if (CDraw.blitSources.TryGetValue(path, out cached)) {
             CDraw.lastSrcPath = path;

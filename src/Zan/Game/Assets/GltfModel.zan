@@ -44,9 +44,7 @@ public class GltfModel {
 
     // 递推计算指定场景节点的世界变换（含父链 TRS 组合，带防环步数上限）。
     public Transform3D ComputeNodeWorldTransform(int nodeIndex) {
-        if (nodeIndex < 0 || nodeIndex >= this.Nodes.Count) {
-            return Transform3D.Identity;
-        }
+        if (nodeIndex < 0 || nodeIndex >= this.Nodes.Count) { return Transform3D.Identity; }
         Transform3D acc = this.Nodes[nodeIndex].LocalTransform;
         int p = this.Nodes[nodeIndex].ParentIndex;
         int guard = 0;
@@ -189,9 +187,7 @@ public class GltfModel {
                 mat.AoStrength = gm.OcclusionStrength;
                 mat.EmissiveMapKey = matEmissiveKeys[gp.MaterialIndex];
                 mat.CullMode = gm.DoubleSided ? 0 : 1;
-                if (gm.AlphaMode == "MASK") {
-                    mat.AlphaCutoff = gm.AlphaCutoff > 0.0f ? gm.AlphaCutoff : 0.5f;
-                }
+                if (gm.AlphaMode == "MASK") { mat.AlphaCutoff = gm.AlphaCutoff > 0.0f ? gm.AlphaCutoff : 0.5f; }
             }
             primMats[i] = mat;
         }
@@ -218,10 +214,7 @@ public class GltfModel {
                             leaf.Material = primMats[pi];
                             if (gp.MaterialIndex >= 0 && gp.MaterialIndex < this.Materials.Count) {
                                 GltfMaterial gm = this.Materials[gp.MaterialIndex];
-                                if (gm.AlphaMode == "BLEND" || gm.BaseColorA < 0.99f) {
-                                    leaf.Layer = 1;
-                                    leaf.CastShadow = false;
-                                }
+                                if (gm.AlphaMode == "BLEND" || gm.BaseColorA < 0.99f) { leaf.Layer = 1; leaf.CastShadow = false; }
                             }
                             sn.AddChild(leaf);
                         }
@@ -233,9 +226,7 @@ public class GltfModel {
                 int p = this.Nodes[ni].ParentIndex;
                 if (p >= 0 && p < this.Nodes.Count) {
                     sceneNodes[p].AddChild(sceneNodes[ni]);
-                } else {
-                    root.AddChild(sceneNodes[ni]);
-                }
+                } else { root.AddChild(sceneNodes[ni]); }
             }
             return root;
         }
@@ -251,10 +242,7 @@ public class GltfModel {
             node.Material = primMats[i];
             if (gp.MaterialIndex >= 0 && gp.MaterialIndex < this.Materials.Count) {
                 GltfMaterial gm = this.Materials[gp.MaterialIndex];
-                if (gm.AlphaMode == "BLEND" || gm.BaseColorA < 0.99f) {
-                    node.Layer = 1;
-                    node.CastShadow = false;
-                }
+                if (gm.AlphaMode == "BLEND" || gm.BaseColorA < 0.99f) { node.Layer = 1; node.CastShadow = false; }
             }
             root.AddChild(node);
         }

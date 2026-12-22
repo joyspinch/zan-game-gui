@@ -67,42 +67,26 @@ public class MeshBatch {
     }
 
     // 本批已装填的实例数。
-    public int Count() {
-        return this.count;
-    }
+    public int Count() { return this.count; }
 
     // 本批缓冲容量（Create 时指定）。
-    public int Capacity() {
-        return this.capInstances;
-    }
+    public int Capacity() { return this.capInstances; }
 
     // 底层连续实例缓冲指针（每实例 80 字节：列主序 4x4 矩阵 64B + 线性 RGBA tint 16B）。
-    public nint RawBuffer() {
-        return this.buf;
-    }
+    public nint RawBuffer() { return this.buf; }
 
     private int GetOrAddTexture(string texture) {
         if (texture == null) { texture = ""; }
         int n = this.texKeys.Count;
         int texId = this.lastTexKey;
-        if (texId >= 0 && texId < n && (object)this.texKeys[texId] == (object)texture) {
-            return texId;
-        }
+        if (texId >= 0 && texId < n && (object)this.texKeys[texId] == (object)texture) { return texId; }
         if (n <= 8) {
             for (int i = 0; i < n; i = i + 1) {
-                if ((object)this.texKeys[i] == (object)texture) {
-                    this.lastTexKey = i;
-                    return i;
-                }
+                if ((object)this.texKeys[i] == (object)texture) { this.lastTexKey = i; return i; }
             }
         }
-        if (texId >= 0 && texId < n && this.texKeys[texId] == texture) {
-            return texId;
-        }
-        if (this.texLookup.TryGetValue(texture, out texId)) {
-            this.lastTexKey = texId;
-            return texId;
-        }
+        if (texId >= 0 && texId < n && this.texKeys[texId] == texture) { return texId; }
+        if (this.texLookup.TryGetValue(texture, out texId)) { this.lastTexKey = texId; return texId; }
         texId = n;
         this.texKeys.Add(texture);
         this.texLookup.Add(texture, texId);
@@ -111,12 +95,8 @@ public class MeshBatch {
     }
 
     private Vector128 ResolveTintVec(int tintArgb) {
-        if (tintArgb == -1) {
-            return Vector128.Create(1.0f);
-        }
-        if (this.hasLastTint && tintArgb == this.lastTintArgb) {
-            return this.lastTintVec;
-        }
+        if (tintArgb == -1) { return Vector128.Create(1.0f); }
+        if (this.hasLastTint && tintArgb == this.lastTintArgb) { return this.lastTintVec; }
         Vector128 v = Vector128.Create(
             (float)((tintArgb >> 16) & 255) * 0.0039215686f,
             (float)((tintArgb >> 8) & 255) * 0.0039215686f,
@@ -181,9 +161,7 @@ public class MeshBatch {
                     if (km == prevMesh && kt == prevTex) { continue; }
                     long key = ((long)km << 32) | (uint)kt;
                     int dummy = 0;
-                    if (this.groupLookup.TryGetValue(key, out dummy)) {
-                        return true;
-                    }
+                    if (this.groupLookup.TryGetValue(key, out dummy)) { return true; }
                     this.groupLookup.Add(key, 1);
                     prevMesh = km;
                     prevTex = kt;
@@ -269,9 +247,7 @@ public class MeshBatch {
             int texId = this.texIds[i];
             int j = i;
             while (j < this.count && this.meshIds[j] == mesh &&
-                   this.texIds[j] == texId) {
-                j = j + 1;
-            }
+                   this.texIds[j] == texId) { j = j + 1; }
             int run = j - i;
             int offset = 0;
             while (run > 0) {
@@ -320,9 +296,7 @@ public class MeshBatch {
             int texId = this.texIds[i];
             int j = i;
             while (j < this.count && this.meshIds[j] == mesh &&
-                   this.texIds[j] == texId) {
-                j = j + 1;
-            }
+                   this.texIds[j] == texId) { j = j + 1; }
             int run = j - i;
             int offset = 0;
             while (run > 0) {
@@ -363,9 +337,7 @@ public class MeshBatch {
         while (i < this.count) {
             int mesh = this.meshIds[i];
             int j = i;
-            while (j < this.count && this.meshIds[j] == mesh) {
-                j = j + 1;
-            }
+            while (j < this.count && this.meshIds[j] == mesh) { j = j + 1; }
             int run = j - i;
             int offset = 0;
             while (run > 0) {
@@ -381,14 +353,8 @@ public class MeshBatch {
 
     // 释放底层缓冲。此后本对象不可再用。
     public void Dispose() {
-        if (this.buf != 0) {
-            NativeMemory.Free(this.buf);
-            this.buf = 0;
-        }
-        if (this.sortBuf != 0) {
-            NativeMemory.Free(this.sortBuf);
-            this.sortBuf = 0;
-        }
+        if (this.buf != 0) { NativeMemory.Free(this.buf); this.buf = 0; }
+        if (this.sortBuf != 0) { NativeMemory.Free(this.sortBuf); this.sortBuf = 0; }
         this.capInstances = 0;
         this.count = 0;
         this.meshIds = null;

@@ -22,10 +22,7 @@ public class DebugPanel {
     public static Control BuildOverlay(List<DebugOverlayRow> rows) {
         Panel p = new Panel("debug-overlay");
         if (rows == null) { return p; }
-        for (int i = 0; i < rows.Count; i = i + 1) {
-            DebugOverlayRow r = rows[i];
-            p.Add(new Label(DebugPanel.LineText(r)));
-        }
+        for (int i = 0; i < rows.Count; i = i + 1) { DebugOverlayRow r = rows[i]; p.Add(new Label(DebugPanel.LineText(r))); }
         return p;
     }
 
@@ -34,18 +31,14 @@ public class DebugPanel {
         List<DebugComponentRow> components) {
         Panel p = new Panel("debug-inspector");
         if (entities != null) {
-            for (int i = 0; i < entities.Count; i = i + 1) {
-                p.Add(new Label(entities[i].Summary()));
-            }
+            for (int i = 0; i < entities.Count; i = i + 1) { p.Add(new Label(entities[i].Summary())); }
         }
         if (components != null) {
             for (int i = 0; i < components.Count; i = i + 1) {
                 DebugComponentRow c = components[i];
                 p.Add(new Label(c.name));
                 if (!c.expanded) { continue; }
-                for (int k = 0; k < c.fields.Count; k = k + 1) {
-                    p.Add(new Label("  " + c.fields[k].Summary()));
-                }
+                for (int k = 0; k < c.fields.Count; k = k + 1) { p.Add(new Label("  " + c.fields[k].Summary())); }
             }
         }
         return p;

@@ -245,9 +245,7 @@ public class Renderer3D {
         if (budget == null) { return; }
         if (budget.ShadowMapSize <= 0) {
             this.EnableShadows = false;
-        } else {
-            this.ShadowMapSize = budget.ShadowMapSize;
-        }
+        } else { this.ShadowMapSize = budget.ShadowMapSize; }
         this.MaxDynamicLights = budget.MaxDynamicLights < 0 ? 0 : budget.MaxDynamicLights;
         this.RenderScale = budget.RenderScale > 0.0f ? budget.RenderScale : 1.0f;
         this.MaxRenderPixels = budget.MaxPixels;
@@ -317,10 +315,7 @@ public class Renderer3D {
         if (plan.Lights != null) {
             for (int i = 0; i < plan.Lights.Count; i = i + 1) {
                 Light lt = plan.Lights[i];
-                if (lt != null && lt.Enabled && lt.Kind == LightKind.Directional) {
-                    lightDir = lt.Direction;
-                    break;
-                }
+                if (lt != null && lt.Enabled && lt.Kind == LightKind.Directional) { lightDir = lt.Direction; break; }
             }
         }
         float len = (float)Math.Sqrt((double)(lightDir.X * lightDir.X + lightDir.Y * lightDir.Y + lightDir.Z * lightDir.Z));
@@ -339,10 +334,7 @@ public class Renderer3D {
         float uy = 1.0f;
         float uz = 0.0f;
         float absY = dy < 0.0f ? 0.0f - dy : dy;
-        if (absY > 0.98f) {
-            uy = 0.0f;
-            uz = 1.0f;
-        }
+        if (absY > 0.98f) { uy = 0.0f; uz = 1.0f; }
         // 帧内零分配：光源视图 / 投影 / 乘积全部写进渲染器持有的矩阵
         Mat4.LookAtInto(ref this.shadowView, ex, ey, ez, this.ShadowFocus.X, this.ShadowFocus.Y, this.ShadowFocus.Z, ux, uy, uz);
         float half = this.ShadowBounds > 0.1f ? this.ShadowBounds : 12.0f;
@@ -365,10 +357,7 @@ public class Renderer3D {
                 }
             }
         }
-        if (count == 0) {
-            canvas.SetLights3D(null, null, this.lightAmbient);
-            return;
-        }
+        if (count == 0) { canvas.SetLights3D(null, null, this.lightAmbient); return; }
         float[] d = this.dirs1;
         float[] c = this.colors1;
         if (count == 2) { d = this.dirs2; c = this.colors2; }
@@ -412,10 +401,7 @@ public class Renderer3D {
                 }
             }
         }
-        if (pCount == 0) {
-            canvas.SetPointLights3D(null, null);
-            return 0;
-        }
+        if (pCount == 0) { canvas.SetPointLights3D(null, null); return 0; }
         float[] posRange;
         float[] cols;
         if (pCount <= 4) {
@@ -464,10 +450,7 @@ public class Renderer3D {
                 }
             }
         }
-        if (sCount == 0) {
-            canvas.SetSpotLights3D(null, null, null);
-            return 0;
-        }
+        if (sCount == 0) { canvas.SetSpotLights3D(null, null, null); return 0; }
         float[] posRange = sCount == 1 ? this.spotPos1
             : (sCount == 2 ? this.spotPos2 : (sCount == 3 ? this.spotPos3 : this.spotPos4));
         float[] dirInner = sCount == 1 ? this.spotDir1
@@ -528,25 +511,17 @@ public class Renderer3D {
         this.scaleCtl.EnableDynamic(tier, refreshHz);
     }
 
-    public void DisableDynamicResolution() {
-        this.scaleCtl.DisableDynamic();
-    }
+    public void DisableDynamicResolution() { this.scaleCtl.DisableDynamic(); }
 
     // 动态分辨率的当前预算（未开启为 null）。
-    public RenderQualityBudget3D DynamicBudget() {
-        return this.scaleCtl.DynamicBudget();
-    }
+    public RenderQualityBudget3D DynamicBudget() { return this.scaleCtl.DynamicBudget(); }
 
     // 喂一帧耗时给动态分辨率（未开启时忽略）。Draw 内部按相邻两帧间隔自动调用；
     // 有 GPU 计时或自定节拍的调用方也可以直接喂。
-    public void SampleFrameMs(float frameMs) {
-        this.scaleCtl.SampleFrameMs(frameMs);
-    }
+    public void SampleFrameMs(float frameMs) { this.scaleCtl.SampleFrameMs(frameMs); }
 
     // 本帧内部比例：固定比例与像素预算取小，再乘动态比例；下限 0.35。
-    public float EffectiveRenderScale(int width, int height) {
-        return this.scaleCtl.EffectiveScale(width, height);
-    }
+    public float EffectiveRenderScale(int width, int height) { return this.scaleCtl.EffectiveScale(width, height); }
 
     // 一次完成预算更新、场景选择与提交，首帧即按实际光照路径构建。
     public int DrawScene(Canvas canvas, RenderPlan plan, SceneNode root) {
@@ -558,10 +533,7 @@ public class Renderer3D {
     }
 
     private void UpdateBudget(RenderPlan plan) {
-        if (this.scaleCtl.DynamicEnabled) {
-            this.scaleCtl.TickFrame();
-            plan.LodBias = this.scaleCtl.LodBias(plan.LodBias);
-        }
+        if (this.scaleCtl.DynamicEnabled) { this.scaleCtl.TickFrame(); plan.LodBias = this.scaleCtl.LodBias(plan.LodBias); }
     }
 
     // 提交一帧。内部比例 < 0.99 时整帧 3D（天空盒 / 阴影接收 / 透明层）画进缩小目标，
@@ -591,9 +563,7 @@ public class Renderer3D {
 
     int DrawFrame(Canvas canvas, RenderPlan plan) {
         if (this.batch == null || canvas == null || plan == null
-            || plan.Camera == null) {
-            return 0;
-        }
+            || plan.Camera == null) { return 0; }
         // GPU 光照时计划里的 CPU 着色结果（Tint）无人读取：下一帧 Build 起跳过逐项 Lighting.Shade
         plan.CpuShading = this.UseCpuLighting;
         int n = plan.Count();
@@ -609,9 +579,7 @@ public class Renderer3D {
             }
             return 0;
         }
-        if (this.Skybox != null) {
-            canvas.DrawSkybox3D(plan.Camera, this.Skybox);
-        }
+        if (this.Skybox != null) { canvas.DrawSkybox3D(plan.Camera, this.Skybox); }
         int pointLightCount = 0;
         int spotLightCount = 0;
         if (!this.UseCpuLighting) {
@@ -632,9 +600,7 @@ public class Renderer3D {
             plan.Camera.ViewProjectionInto(ref this.taaUnjitteredVp);
             vp = plan.Camera.ViewProjectionJitteredInto(ref this.frameVp, this.taaFrameIndex, canvas.Width(), canvas.Height());
             this.taaFrameIndex = this.taaFrameIndex + 1;
-        } else {
-            vp = plan.Camera.ViewProjectionInto(ref this.frameVp);
-        }
+        } else { vp = plan.Camera.ViewProjectionInto(ref this.frameVp); }
         if (!needMultiPass) {
             int cap = this.batch.Capacity();
             if (cap <= 0) { cap = 1; }
@@ -746,10 +712,7 @@ public class Renderer3D {
         int oi = 0;
         while (oi < n) {
             RenderItem it = pool[ord[oi]];
-            if (it == null || it.MeshKey <= 0 || it.Layer != 0) {
-                oi = oi + 1;
-                continue;
-            }
+            if (it == null || it.MeshKey <= 0 || it.Layer != 0) { oi = oi + 1; continue; }
             ApplyMaterial(canvas, it, lastMat);
             lastMat = it;
             if (!it.IsSkinned && (!shadowActive || it.ReceiveShadow)) {
@@ -757,9 +720,7 @@ public class Renderer3D {
                 Material runPrevMat = it.Material;
                 while (oj < n) {
                     RenderItem nxt = pool[ord[oj]];
-                    if (nxt == null || nxt.MeshKey <= 0 || nxt.Layer != 0 || nxt.IsSkinned) {
-                        break;
-                    }
+                    if (nxt == null || nxt.MeshKey <= 0 || nxt.Layer != 0 || nxt.IsSkinned) { break; }
                     if (shadowActive && !nxt.ReceiveShadow) { break; }
                     if (nxt.MeshKey != it.MeshKey || nxt.TexGroup != it.TexGroup) { break; }
                     if (nxt.Material != runPrevMat) {
@@ -782,16 +743,12 @@ public class Renderer3D {
             if (it.IsSkinned) {
                 if (it.Skeleton != null) { canvas.SetBones3D(it.Skeleton); }
                 ok = canvas.DrawMesh3DSkinned(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey);
-            } else {
-                ok = canvas.DrawMesh3DEx(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey);
-            }
+            } else { ok = canvas.DrawMesh3DEx(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey); }
             if (ok == 1) { drawn = drawn + 1; }
             oi = oi + 1;
         }
 
-        if (zPrePassActive) {
-            canvas.DepthPrePassRelease();
-        }
+        if (zPrePassActive) { canvas.DepthPrePassRelease(); }
         // Pass 3：透明与加法辉光层（仅当本帧存在透明项时执行，无透明物体时零扫描开销）
         if (plan.HasTransparentItems()) {
             bool hasTransparent = false;
@@ -809,15 +766,11 @@ public class Renderer3D {
                     if (it.IsSkinned) {
                         if (it.Skeleton != null) { canvas.SetBones3D(it.Skeleton); }
                         ok = canvas.DrawMesh3DSkinned(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey);
-                    } else {
-                        ok = canvas.DrawMesh3DEx(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey);
-                    }
+                    } else { ok = canvas.DrawMesh3DEx(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey); }
                     if (ok == 1) { drawn = drawn + 1; }
                 }
             }
-            if (hasTransparent) {
-                canvas.SetBlend3D(false, true);
-            }
+            if (hasTransparent) { canvas.SetBlend3D(false, true); }
         }
         canvas.EndFrame3D();
         if (shadowActive && !this.CacheStaticShadows) { canvas.ShadowClear(); }
@@ -829,9 +782,7 @@ public class Renderer3D {
             canvas.SetUvTransform3D(1.0f, 1.0f, 0.0f, 0.0f);
         }
         if (GameGpuState.WindAmp != 0.0f) { canvas.SetWindSway3D(false, 0.0f, 1.5f, 0.0f, 1.0f); }
-        if (GameGpuState.IsVfxActive()) {
-            this.ResetVfxState(canvas);
-        }
+        if (GameGpuState.IsVfxActive()) { this.ResetVfxState(canvas); }
         if (GameGpuState.CullMode != 0) { canvas.SetCull3D(0); }
         canvas.SetMaterial3D(0.0f, 1.0f, 0.0f, 0.0f, 0.0f);
         canvas.SetFog3D(false, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -842,9 +793,7 @@ public class Renderer3D {
             canvas.ScreenReflections3D(plan.Camera, this.SsrStrength, this.SsrMaxDistance, this.SsrThickness, this.SsrFresnelF0);
         }
         if (drawn > 0 && this.EnableTaa) {
-            if (!this.taaHasPrevVp) {
-                this.taaPrevVp = this.taaUnjitteredVp;
-            }
+            if (!this.taaHasPrevVp) { this.taaPrevVp = this.taaUnjitteredVp; }
             if (Mat4.InvertInto(ref this.taaInvCurrVp, this.taaUnjitteredVp)) {
                 canvas.TaaResolve3D(this.taaInvCurrVp, this.taaPrevVp, this.TaaBlendAlpha, 1.0f);
                 this.taaPrevVp = this.taaUnjitteredVp;
@@ -893,10 +842,7 @@ public class Renderer3D {
         if (plan.Lights != null) {
             for (int i = 0; i < plan.Lights.Count; i = i + 1) {
                 Light lt = plan.Lights[i];
-                if (lt != null && lt.Enabled && lt.Kind == LightKind.Directional) {
-                    lightDir = lt.Direction;
-                    break;
-                }
+                if (lt != null && lt.Enabled && lt.Kind == LightKind.Directional) { lightDir = lt.Direction; break; }
             }
         }
         float len = (float)Math.Sqrt((double)(lightDir.X * lightDir.X + lightDir.Y * lightDir.Y + lightDir.Z * lightDir.Z));
@@ -954,9 +900,7 @@ public class Renderer3D {
                 RenderTransform.MulInto(ref this.csmVp0, this.shadowProj, this.shadowView);
             } else if (c == 1) {
                 RenderTransform.MulInto(ref this.csmVp1, this.shadowProj, this.shadowView);
-            } else {
-                RenderTransform.MulInto(ref this.csmVp2, this.shadowProj, this.shadowView);
-            }
+            } else { RenderTransform.MulInto(ref this.csmVp2, this.shadowProj, this.shadowView); }
             prevSplit = split;
         }
     }
@@ -966,10 +910,7 @@ public class Renderer3D {
         int si = 0;
         while (si < n) {
             RenderItem it = pool[ord[si]];
-            if (it == null || it.MeshKey <= 0 || !it.CastShadow || it.Layer == 1) {
-                si = si + 1;
-                continue;
-            }
+            if (it == null || it.MeshKey <= 0 || !it.CastShadow || it.Layer == 1) { si = si + 1; continue; }
             if (lastShadowWind == null || !SameWindSway(lastShadowWind, it)) {
                 canvas.SetWindSway3D(it.Material.WindSwayEnabled, it.Material.WindSwayAmplitude,
                     it.Material.WindSwayFrequency, it.Material.WindSwayPhase, it.Material.WindSwayHeightScale);
@@ -1017,31 +958,21 @@ public class Renderer3D {
             RenderItem it = pool[ord[i]];
             if (it == null || it.MeshKey <= 0 || it.Layer != 0 || it.IsSkinned
                 || it.Material.AlphaCutoff > 0.0001f || it.Material.DissolveThreshold > 0.0001f
-                || it.Material.PixelDitherEnabled || it.Material.WindSwayEnabled) {
-                i = i + 1;
-                continue;
-            }
+                || it.Material.PixelDitherEnabled || it.Material.WindSwayEnabled) { i = i + 1; continue; }
             int meshKey = it.MeshKey;
             int outCount = 0;
             while (i < n) {
                 RenderItem cur = pool[ord[i]];
                 if (cur == null || cur.MeshKey != meshKey || cur.Layer != 0 || cur.IsSkinned
                     || cur.Material.AlphaCutoff > 0.0001f || cur.Material.DissolveThreshold > 0.0001f
-                    || cur.Material.PixelDitherEnabled || cur.Material.WindSwayEnabled) {
-                    break;
-                }
+                    || cur.Material.PixelDitherEnabled || cur.Material.WindSwayEnabled) { break; }
                 nint p = buf + (nint)(outCount * 80);
                 cur.Model.ToColumnMajorPtr(p);
                 outCount = outCount + 1;
-                if (outCount == cap) {
-                    canvas.DepthPrePassDrawBatch(meshKey, buf, outCount);
-                    outCount = 0;
-                }
+                if (outCount == cap) { canvas.DepthPrePassDrawBatch(meshKey, buf, outCount); outCount = 0; }
                 i = i + 1;
             }
-            if (outCount > 0) {
-                canvas.DepthPrePassDrawBatch(meshKey, buf, outCount);
-            }
+            if (outCount > 0) { canvas.DepthPrePassDrawBatch(meshKey, buf, outCount); }
         }
         canvas.DepthPrePassEnd();
         return true;
@@ -1057,20 +988,13 @@ public class Renderer3D {
         for (int pos = start; pos < end; pos = pos + 1) {
             RenderItem cur = pool[ord[pos]];
             float r = cur.BoundsRadius;
-            if (r > 0.0f && !shFrustum.ContainsSphere(cur.Model.M3, cur.Model.M7, cur.Model.M11, r)) {
-                continue;
-            }
+            if (r > 0.0f && !shFrustum.ContainsSphere(cur.Model.M3, cur.Model.M7, cur.Model.M11, r)) { continue; }
             nint p = buf + (nint)(outCount * 80);
             cur.Model.ToColumnMajorPtr(p);
             outCount = outCount + 1;
-            if (outCount == cap) {
-                canvas.ShadowDrawBatch(meshKey, buf, outCount);
-                outCount = 0;
-            }
+            if (outCount == cap) { canvas.ShadowDrawBatch(meshKey, buf, outCount); outCount = 0; }
         }
-        if (outCount > 0) {
-            canvas.ShadowDrawBatch(meshKey, buf, outCount);
-        }
+        if (outCount > 0) { canvas.ShadowDrawBatch(meshKey, buf, outCount); }
     }
 
     // 连续同网格/同贴图/同着色状态不透明段直通填充。
@@ -1101,9 +1025,7 @@ public class Renderer3D {
                     ));
                 }
             }
-            if (canvas.DrawMesh3DBatchLit(meshKey, textureKey, vp, buf, chunk) == 1) {
-                drawn = drawn + chunk;
-            }
+            if (canvas.DrawMesh3DBatchLit(meshKey, textureKey, vp, buf, chunk) == 1) { drawn = drawn + chunk; }
             pos = pos + chunk;
         }
         return drawn;
@@ -1198,9 +1120,6 @@ public class Renderer3D {
 
     // 释放批次缓冲。此后本对象不可再用。
     public void Dispose() {
-        if (this.batch != null) {
-            this.batch.Dispose();
-            this.batch = null;
-        }
+        if (this.batch != null) { this.batch.Dispose(); this.batch = null; }
     }
 }

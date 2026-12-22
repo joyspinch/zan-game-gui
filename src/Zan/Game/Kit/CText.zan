@@ -170,14 +170,10 @@ public class CText {
     // 默认阴影色 0x99000000（半透明黑）——8 个项目里最常用的那个值；
     // 要别的颜色就调带 shadow 参数的那个重载。
     public static void DrawShadowPx(Canvas c, string text, int x, int y, int sizePx,
-                                     int color) {
-        CText.DrawShadowPx(c, text, x, y, sizePx, color, CText.DefaultShadow);
-    }
+                                     int color) { CText.DrawShadowPx(c, text, x, y, sizePx, color, CText.DefaultShadow); }
 
     public static void DrawShadowPx(Canvas c, string text, int x, int y, int sizePx,
-                                     int color, int shadow) {
-        CText.DrawShadowPx(c, text, x, y, sizePx, color, shadow, 1, 1);
-    }
+                                     int color, int shadow) { CText.DrawShadowPx(c, text, x, y, sizePx, color, shadow, 1, 1); }
 
     // 阴影偏移可指定（逻辑像素）：voxel 用 (1,2)、其余项目用 (1,1)，
     // 差别是"投影往右还是往右下"——统一进包时把这个差别保留下来。

@@ -9,8 +9,5 @@ public class BlitSourceEntry {
     public string path;
     public string key;
 
-    public BlitSourceEntry(string path, string key) {
-        this.path = path;
-        this.key = key;
-    }
+    public BlitSourceEntry(string path, string key) { this.path = path; this.key = key; }
 }

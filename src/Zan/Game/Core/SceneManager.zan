@@ -32,9 +32,7 @@ public class SceneManager {
         this.popPendingOnSwitch = false;
     }
 
-    public static SceneManager Create(int maxStackDepth) {
-        return new SceneManager(maxStackDepth);
-    }
+    public static SceneManager Create(int maxStackDepth) { return new SceneManager(maxStackDepth); }
 
     public TransitionPhase Phase { get { return phase; } }
     public double FadeAlpha { get { return fadeAlpha; } }
@@ -42,19 +40,14 @@ public class SceneManager {
 
     // 获取当前顶层活跃场景。
     public Scene GetActiveScene() {
-        if (stackTop > 0) {
-            return sceneStack[stackTop - 1];
-        }
+        if (stackTop > 0) { return sceneStack[stackTop - 1]; }
         return null;
     }
 
     // 压入新场景（当前场景挂起不销毁，例如在地下城中打开大地图或背包打造）。
     public void Push(Scene newScene) {
         if (newScene == null) { return; }
-        if (stackTop < sceneStack.Length) {
-            sceneStack[stackTop] = newScene;
-            stackTop = stackTop + 1;
-        }
+        if (stackTop < sceneStack.Length) { sceneStack[stackTop] = newScene; stackTop = stackTop + 1; }
     }
 
     // 弹出顶层场景，恢复下一层场景为活跃态。
@@ -69,9 +62,7 @@ public class SceneManager {
     }
 
     // 设置切场时的音频渐隐渐入联动回调。
-    public void SetAudioTransitionCallback(AudioTransitionFn callback) {
-        this.onAudioTransitionCallback = callback;
-    }
+    public void SetAudioTransitionCallback(AudioTransitionFn callback) { this.onAudioTransitionCallback = callback; }
 
     // 平滑切换主场景（自动触发黑屏遮罩渐变：FadeOut -> 换图载入 -> FadeIn）。
     public void SwitchScene(Scene nextScene, double duration) {
@@ -83,10 +74,7 @@ public class SceneManager {
         this.phase = TransitionPhase.FadeOut;
 
         // 若设置了音频联动，通知音频总线在 fadeDuration 时间内淡出旧场景音乐并在新场景渐入
-        if (onAudioTransitionCallback != null) {
-            int ms = (int)(this.fadeDuration * 1000.0);
-            onAudioTransitionCallback(ms, ms);
-        }
+        if (onAudioTransitionCallback != null) { int ms = (int)(this.fadeDuration * 1000.0); onAudioTransitionCallback(ms, ms); }
     }
 
     // 推进场景更新循环与转场时间轴。
@@ -103,9 +91,7 @@ public class SceneManager {
                 // 在黑屏完全遮蔽状态下安全换图
                 if (pendingNextScene != null) {
                     if (stackTop > 0) {
-                        for (int i = 0; i < stackTop; i = i + 1) {
-                            sceneStack[i] = null;
-                        }
+                        for (int i = 0; i < stackTop; i = i + 1) { sceneStack[i] = null; }
                         stackTop = 0;  // 清空旧场景并释放 ARC 引用
                     }
                     Push(pendingNextScene);
@@ -134,9 +120,7 @@ public class SceneManager {
     // 渲染当前场景并叠加平滑黑屏遮罩。
     public void Render(Canvas c, double viewportWidth, double viewportHeight) {
         Scene active = GetActiveScene();
-        if (active != null && c != null) {
-            active.Render(c);
-        }
+        if (active != null && c != null) { active.Render(c); }
 
         // 叠加转场黑屏
         if (c != null && fadeAlpha > 0.001) {

@@ -38,14 +38,10 @@ public static class GltfLoader {
                 if (sz < 12L || sz > MaxAssetFileBytes) { return null; }
             }
             data = File.ReadAllBytes(path);
-        } catch (Exception) {
-            return null;
-        }
+        } catch (Exception) { return null; }
         if (data == null || data.Length < 12 || (long)data.Length > MaxAssetFileBytes) { return null; }
         uint magic = ReadU32(data, 0);
-        if (magic == GLB_MAGIC) {
-            return LoadGlb(data);
-        }
+        if (magic == GLB_MAGIC) { return LoadGlb(data); }
         string baseDir = Path.GetDirectoryName(path);
         return LoadGltfBytes(data, null, baseDir);
     }
@@ -56,9 +52,7 @@ public static class GltfLoader {
         uint magic = ReadU32(glb, 0);
         uint version = ReadU32(glb, 4);
         uint totalLen = ReadU32(glb, 8);
-        if (magic != GLB_MAGIC || version != 2u || (long)totalLen > (long)glb.Length) {
-            return null;
-        }
+        if (magic != GLB_MAGIC || version != 2u || (long)totalLen > (long)glb.Length) { return null; }
         int jsonOff = -1;
         int jsonLen = 0;
         byte[] binBytes = null;
@@ -74,9 +68,7 @@ public static class GltfLoader {
             if (chunkType == CHUNK_JSON && jsonOff < 0) {
                 jsonOff = pos;
                 jsonLen = chunkLen;
-            } else if (chunkType == CHUNK_BIN && binBytes == null) {
-                binBytes = SliceBytes(glb, pos, chunkLen);
-            }
+            } else if (chunkType == CHUNK_BIN && binBytes == null) { binBytes = SliceBytes(glb, pos, chunkLen); }
             pos = pos + chunkLen;
         }
         if (jsonOff < 0 || jsonLen <= 0) { return null; }
@@ -124,10 +116,7 @@ public static class GltfLoader {
             byte[] buf = null;
             if (uriSlot < 0) {
                 buf = (i == 0 && glbBin != null) ? glbBin : new byte[0];
-            } else {
-                string uri = doc.StrOfSlot(uriSlot);
-                buf = LoadBufferUri(uri, baseDir);
-            }
+            } else { string uri = doc.StrOfSlot(uriSlot); buf = LoadBufferUri(uri, baseDir); }
             result.Add(buf == null ? new byte[0] : buf);
             c = doc.NextSibling(c);
         }
@@ -147,9 +136,7 @@ public static class GltfLoader {
                 i = i + 1;
             }
             int segLen = i - start;
-            if (segLen == 2 && uri[start] == '.' && uri[start + 1] == '.') {
-                return false;
-            }
+            if (segLen == 2 && uri[start] == '.' && uri[start + 1] == '.') { return false; }
             i = i + 1;
         }
         return true;
@@ -164,9 +151,7 @@ public static class GltfLoader {
             string b64 = uri.Substring(comma + 1, b64Len);
             return Convert.FromBase64String(b64) ?? new byte[0];
         }
-        if (baseDir != null && baseDir != "" && !IsSafeRelativeUri(uri)) {
-            return new byte[0];
-        }
+        if (baseDir != null && baseDir != "" && !IsSafeRelativeUri(uri)) { return new byte[0]; }
         string fullPath = (baseDir != null && baseDir != "") ? Path.Combine(baseDir, uri) : uri;
         if (File.zan_embed_has(fullPath) == 0) {
             if (!File.Exists(fullPath)) { return new byte[0]; }
@@ -177,9 +162,7 @@ public static class GltfLoader {
             byte[] data = File.ReadAllBytes(fullPath);
             if (data == null || (long)data.Length > MaxAssetFileBytes) { return new byte[0]; }
             return data;
-        } catch (Exception) {
-            return new byte[0];
-        }
+        } catch (Exception) { return new byte[0]; }
     }
 
     private static List<GltfBufferView> ParseBufferViews(JsonDoc doc) {
@@ -255,13 +238,9 @@ public static class GltfLoader {
                     mat.BaseColorA = (float)doc.DoubleAt(b3, 1.0);
                 }
                 int bct = doc.Get(pbr, "baseColorTexture");
-                if (bct >= 0) {
-                    mat.BaseColorTextureIndex = doc.IntAt(doc.Get(bct, "index"), -1);
-                }
+                if (bct >= 0) { mat.BaseColorTextureIndex = doc.IntAt(doc.Get(bct, "index"), -1); }
                 int mrt = doc.Get(pbr, "metallicRoughnessTexture");
-                if (mrt >= 0) {
-                    mat.MetallicRoughnessTextureIndex = doc.IntAt(doc.Get(mrt, "index"), -1);
-                }
+                if (mrt >= 0) { mat.MetallicRoughnessTextureIndex = doc.IntAt(doc.Get(mrt, "index"), -1); }
             }
             int nt = doc.Get(c, "normalTexture");
             if (nt >= 0) {
@@ -274,9 +253,7 @@ public static class GltfLoader {
                 mat.OcclusionStrength = (float)doc.DoubleAt(doc.Get(ot, "strength"), 1.0);
             }
             int et = doc.Get(c, "emissiveTexture");
-            if (et >= 0) {
-                mat.EmissiveTextureIndex = doc.IntAt(doc.Get(et, "index"), -1);
-            }
+            if (et >= 0) { mat.EmissiveTextureIndex = doc.IntAt(doc.Get(et, "index"), -1); }
             int ef = doc.Get(c, "emissiveFactor");
             if (ef >= 0 && doc.Count(ef) >= 3) {
                 int e0 = doc.FirstChild(ef);
@@ -315,10 +292,7 @@ public static class GltfLoader {
                 }
             } else {
                 int uriSlot = doc.Get(c, "uri");
-                if (uriSlot >= 0) {
-                    string uri = doc.StrOfSlot(uriSlot);
-                    img.Bytes = LoadBufferUri(uri, baseDir);
-                }
+                if (uriSlot >= 0) { string uri = doc.StrOfSlot(uriSlot); img.Bytes = LoadBufferUri(uri, baseDir); }
             }
             model.Images.Add(img);
             c = doc.NextSibling(c);
@@ -405,9 +379,7 @@ public static class GltfLoader {
         }
 
         // 无显式法线时按三角形面法线累加求平滑法线。
-        if (normals == null || normals.Length < vCount * 3) {
-            normals = ComputeVertexNormals(positions, vCount, indices);
-        }
+        if (normals == null || normals.Length < vCount * 3) { normals = ComputeVertexNormals(positions, vCount, indices); }
 
         float maxRadSq = 0.0f;
         for (int i = 0; i < vCount; i = i + 1) {
@@ -474,9 +446,7 @@ public static class GltfLoader {
                     normals[p3], normals[p3 + 1], normals[p3 + 2],
                     u, vv, j0, j1, j2, j3, w0, w1, w2, w3);
             }
-            for (int t = 0; t < triIndices; t = t + 3) {
-                sm.Triangle(indices[t], indices[t + 1], indices[t + 2]);
-            }
+            for (int t = 0; t < triIndices; t = t + 3) { sm.Triangle(indices[t], indices[t + 1], indices[t + 2]); }
             gp.SkinnedMesh = sm;
         } else {
             Mesh3D m = new Mesh3D();
@@ -502,9 +472,7 @@ public static class GltfLoader {
                         u, vv);
                 }
             }
-            for (int t = 0; t < triIndices; t = t + 3) {
-                m.Triangle(indices[t], indices[t + 1], indices[t + 2]);
-            }
+            for (int t = 0; t < triIndices; t = t + 3) { m.Triangle(indices[t], indices[t + 1], indices[t + 2]); }
             gp.Mesh = m;
         }
         return gp;
@@ -576,9 +544,7 @@ public static class GltfLoader {
             List<int> ch = nodes[i].Children;
             for (int k = 0; k < ch.Count; k = k + 1) {
                 int childIdx = ch[k];
-                if (childIdx >= 0 && childIdx < nodes.Count) {
-                    nodes[childIdx].ParentIndex = i;
-                }
+                if (childIdx >= 0 && childIdx < nodes.Count) { nodes[childIdx].ParentIndex = i; }
             }
         }
         return nodes;
@@ -600,9 +566,7 @@ public static class GltfLoader {
         for (int i = 0; i < jCount && jc >= 0; i = i + 1) {
             int nIdx = doc.IntAt(jc, 0);
             jointNodes[i] = nIdx;
-            if (!nodeToJoint.ContainsKey(nIdx)) {
-                nodeToJoint.Add(nIdx, i);
-            }
+            if (!nodeToJoint.ContainsKey(nIdx)) { nodeToJoint.Add(nIdx, i); }
             jc = doc.NextSibling(jc);
         }
         model.JointNodeIndices = jointNodes;
@@ -627,22 +591,16 @@ public static class GltfLoader {
                 int parentJoint = -1;
                 if (parentNode >= 0 && nodeToJoint.TryGetValue(parentNode, out parentJoint)) {
                     if (!added[parentJoint]) { continue; }
-                } else {
-                    parentJoint = -1;
-                }
+                } else { parentJoint = -1; }
                 int skelParent = parentJoint >= 0 ? jointToSkel[parentJoint] : -1;
                 string bName = (nIdx >= 0 && nIdx < nodes.Count && nodes[nIdx].Name != "")
                     ? nodes[nIdx].Name : ("joint_" + i.ToString());
-                if (skel.IndexOf(bName) >= 0) {
-                    bName = bName + "_" + i.ToString();
-                }
+                if (skel.IndexOf(bName) >= 0) { bName = bName + "_" + i.ToString(); }
                 Transform3D bind = (nIdx >= 0 && nIdx < nodes.Count)
                     ? nodes[nIdx].LocalTransform : Transform3D.Identity;
                 skel.AddBone(bName, skelParent, bind);
                 jointToSkel[i] = skel.Count() - 1;
-                if (!nodeBoneNames.ContainsKey(nIdx)) {
-                    nodeBoneNames.Add(nIdx, bName);
-                }
+                if (!nodeBoneNames.ContainsKey(nIdx)) { nodeBoneNames.Add(nIdx, bName); }
                 added[i] = true;
                 remaining = remaining - 1;
                 progress = true;
@@ -727,9 +685,7 @@ public static class GltfLoader {
                         string path = pathSlot >= 0 ? doc.StrOfSlot(pathSlot) : "";
                         string boneName = "";
                         if (!nodeBoneNames.TryGetValue(targetNode, out boneName)) {
-                            if (targetNode >= 0 && targetNode < nodes.Count) {
-                                boneName = nodes[targetNode].Name;
-                            }
+                            if (targetNode >= 0 && targetNode < nodes.Count) { boneName = nodes[targetNode].Name; }
                         }
                         if (boneName != "" && (path == "translation" || path == "rotation" || path == "scale")) {
                             float[] times = ReadFloatAccessor(samplerIn[sIdx], buffers, views, accessors);
@@ -767,9 +723,7 @@ public static class GltfLoader {
             int i0 = indices[t];
             int i1 = indices[t + 1];
             int i2 = indices[t + 2];
-            if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= vCount || i1 >= vCount || i2 >= vCount) {
-                continue;
-            }
+            if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= vCount || i1 >= vCount || i2 >= vCount) { continue; }
             float ax = pos[i1 * 3] - pos[i0 * 3];
             float ay = pos[i1 * 3 + 1] - pos[i0 * 3 + 1];
             float az = pos[i1 * 3 + 2] - pos[i0 * 3 + 2];
@@ -792,9 +746,7 @@ public static class GltfLoader {
                 nrm[i * 3] = x / len;
                 nrm[i * 3 + 1] = y / len;
                 nrm[i * 3 + 2] = z / len;
-            } else {
-                nrm[i * 3] = 0.0f; nrm[i * 3 + 1] = 1.0f; nrm[i * 3 + 2] = 0.0f;
-            }
+            } else { nrm[i * 3] = 0.0f; nrm[i * 3 + 1] = 1.0f; nrm[i * 3 + 2] = 0.0f; }
         }
         return nrm;
     }
@@ -815,9 +767,7 @@ public static class GltfLoader {
         long baseOffL = (long)bv.ByteOffset + (long)acc.ByteOffset;
         long totalOutL = (long)acc.Count * (long)acc.ComponentCount;
         if (baseOffL < 0L || strideL <= 0L || totalOutL <= 0L || totalOutL > 268435455L
-            || baseOffL + (long)(acc.Count - 1) * strideL + elemSizeL > (long)buf.Length) {
-            return new float[0];
-        }
+            || baseOffL + (long)(acc.Count - 1) * strideL + elemSizeL > (long)buf.Length) { return new float[0]; }
         int stride = (int)strideL;
         int baseOff = (int)baseOffL;
         int totalOut = (int)totalOutL;
@@ -832,9 +782,7 @@ public static class GltfLoader {
             for (int i = 0; i < acc.Count; i = i + 1) {
                 nint rowPtr = srcBase + (nint)(i * stride);
                 int outBase = i * compCnt;
-                for (int k = 0; k < compCnt; k = k + 1) {
-                    dst[outBase + k] = NativeMemory.Read<float>(rowPtr + (nint)(k * 4));
-                }
+                for (int k = 0; k < compCnt; k = k + 1) { dst[outBase + k] = NativeMemory.Read<float>(rowPtr + (nint)(k * 4)); }
             }
             return dst;
         }
@@ -865,9 +813,7 @@ public static class GltfLoader {
         long baseOffL = (long)bv.ByteOffset + (long)acc.ByteOffset;
         long totalOutL = (long)acc.Count * (long)acc.ComponentCount;
         if (baseOffL < 0L || strideL <= 0L || totalOutL <= 0L || totalOutL > 268435455L
-            || baseOffL + (long)(acc.Count - 1) * strideL + elemSizeL > (long)buf.Length) {
-            return new int[0];
-        }
+            || baseOffL + (long)(acc.Count - 1) * strideL + elemSizeL > (long)buf.Length) { return new int[0]; }
         int stride = (int)strideL;
         int baseOff = (int)baseOffL;
         int totalOut = (int)totalOutL;
@@ -884,10 +830,7 @@ public static class GltfLoader {
                 NativeMemory.Write<ulong>(dstPtr + (nint)((idx + 2) * 4), hiPair);
                 idx = idx + 4;
             }
-            while (idx < totalOut) {
-                dst[idx] = (int)NativeMemory.Read<ushort>(srcPtr + (nint)(idx * 2));
-                idx = idx + 1;
-            }
+            while (idx < totalOut) { dst[idx] = (int)NativeMemory.Read<ushort>(srcPtr + (nint)(idx * 2)); idx = idx + 1; }
             return dst;
         }
         if (acc.ComponentType == COMP_UBYTE && stride == acc.ComponentCount) {
@@ -901,10 +844,7 @@ public static class GltfLoader {
                 dst[idx + 3] = (int)(packed >> 24);
                 idx = idx + 4;
             }
-            while (idx < totalOut) {
-                dst[idx] = (int)buf[baseOff + idx] & 255;
-                idx = idx + 1;
-            }
+            while (idx < totalOut) { dst[idx] = (int)buf[baseOff + idx] & 255; idx = idx + 1; }
             return dst;
         }
         if (acc.ComponentType == COMP_UINT && stride == acc.ComponentCount * 4) {
@@ -923,13 +863,8 @@ public static class GltfLoader {
     }
 
     private static float ReadComponentFloat(byte[] buf, int off, int compType, bool normalized) {
-        if (compType == COMP_FLOAT) {
-            return BitConverter.ToSingle(buf, off);
-        }
-        if (compType == COMP_UBYTE) {
-            int v = buf[off] & 255;
-            return normalized ? (float)v / 255.0f : (float)v;
-        }
+        if (compType == COMP_FLOAT) { return BitConverter.ToSingle(buf, off); }
+        if (compType == COMP_UBYTE) { int v = buf[off] & 255; return normalized ? (float)v / 255.0f : (float)v; }
         if (compType == COMP_USHORT) {
             int v = (buf[off] & 255) | ((buf[off + 1] & 255) << 8);
             return normalized ? (float)v / 65535.0f : (float)v;
@@ -948,9 +883,7 @@ public static class GltfLoader {
             float f = (float)v / 32767.0f;
             return f < -1.0f ? -1.0f : f;
         }
-        if (compType == COMP_UINT) {
-            return (float)ReadU32(buf, off);
-        }
+        if (compType == COMP_UINT) { return (float)ReadU32(buf, off); }
         return 0.0f;
     }
 
@@ -958,14 +891,8 @@ public static class GltfLoader {
         if (compType == COMP_UBYTE) { return buf[off] & 255; }
         if (compType == COMP_USHORT) { return (buf[off] & 255) | ((buf[off + 1] & 255) << 8); }
         if (compType == COMP_UINT) { return (int)ReadU32(buf, off); }
-        if (compType == COMP_SBYTE) {
-            int v = buf[off] & 255;
-            return v >= 128 ? v - 256 : v;
-        }
-        if (compType == COMP_SHORT) {
-            int v = (buf[off] & 255) | ((buf[off + 1] & 255) << 8);
-            return v >= 32768 ? v - 65536 : v;
-        }
+        if (compType == COMP_SBYTE) { int v = buf[off] & 255; return v >= 128 ? v - 256 : v; }
+        if (compType == COMP_SHORT) { int v = (buf[off] & 255) | ((buf[off + 1] & 255) << 8); return v >= 32768 ? v - 65536 : v; }
         if (compType == COMP_FLOAT) { return (int)BitConverter.ToSingle(buf, off); }
         return 0;
     }
@@ -986,15 +913,11 @@ public static class GltfLoader {
         return 4;
     }
 
-    private static uint ReadU32(byte[] b, int off) {
-        return NativeMemory.Read<uint>((nint)b + (nint)off);
-    }
+    private static uint ReadU32(byte[] b, int off) { return NativeMemory.Read<uint>((nint)b + (nint)off); }
 
     private static byte[] SliceBytes(byte[] src, int off, int len) {
         byte[] dst = new byte[len];
-        if (len > 0) {
-            NativeMemory.Copy((nint)dst, (nint)src + (nint)off, (nint)len);
-        }
+        if (len > 0) { NativeMemory.Copy((nint)dst, (nint)src + (nint)off, (nint)len); }
         return dst;
     }
 }

@@ -118,14 +118,10 @@ public class HudLayer {
     public int BoundsX(App app) { return useDefaultBounds ? 0 : boundsX; }
     public int BoundsY(App app) { return useDefaultBounds ? app.ContentTop() : boundsY; }
     public int BoundsWidth(App app) { return useDefaultBounds ? app.ClientWidth() : boundsWidth; }
-    public int BoundsHeight(App app) {
-        return useDefaultBounds ? app.ClientHeight() - app.ContentTop() : boundsHeight;
-    }
+    public int BoundsHeight(App app) { return useDefaultBounds ? app.ClientHeight() - app.ContentTop() : boundsHeight; }
 
     // HUD 是否可见。
-    public bool IsVisible() {
-        return this.visible;
-    }
+    public bool IsVisible() { return this.visible; }
 
     // 设置 HUD 显示/隐藏。
     public void SetVisible(bool v) {
@@ -172,9 +168,7 @@ public class HudLayer {
         int nw = width > 0 ? width : 0;
         int nh = height > 0 ? height : 0;
         if (!this.useDefaultBounds && this.boundsX == x && this.boundsY == y
-            && this.boundsWidth == nw && this.boundsHeight == nh) {
-            return;
-        }
+            && this.boundsWidth == nw && this.boundsHeight == nh) { return; }
         this.useDefaultBounds = false;
         this.boundsX = x;
         this.boundsY = y;
@@ -234,22 +228,16 @@ public class HudLayer {
     }
 
     // 当前挂载的控件数量。
-    public int Count() {
-        return this.controls.Count;
-    }
+    public int Count() { return this.controls.Count; }
 
     static bool IsNodeCacheSafe(Control node) {
         if (node == null || !node.visible) { return true; }
         if (node is GameViewport) { return false; }
         if (node.extra != null) {
-            if (node.extra.Paint != null || node.extra.motionActive || node.extra.kfCache != null) {
-                return false;
-            }
+            if (node.extra.Paint != null || node.extra.motionActive || node.extra.kfCache != null) { return false; }
         }
         StyleBox sb = node.computedStyle;
-        if (sb != null && (sb.blur > 0 || sb.paintAnim != 0 || sb.animMs > 0)) {
-            return false;
-        }
+        if (sb != null && (sb.blur > 0 || sb.paintAnim != 0 || sb.animMs > 0)) { return false; }
         int n = node.ChildCount();
         for (int i = 0; i < n; i = i + 1) {
             if (!HudLayer.IsNodeCacheSafe(node.ChildAt(i))) { return false; }
@@ -260,9 +248,7 @@ public class HudLayer {
     bool CanCacheGpuLayer(App app) {
         if (app == null || app.canvas == null || this.controls.Count == 0) { return false; }
         if (Canvas.Backend() != "gl") { return false; }
-        if (app.Anim != null && (app.Anim.anims.Count > 0 || app.Anim.animRequestCount > 0)) {
-            return false;
-        }
+        if (app.Anim != null && (app.Anim.anims.Count > 0 || app.Anim.animRequestCount > 0)) { return false; }
         for (int i = 0; i < this.controls.Count; i = i + 1) {
             if (!HudLayer.IsNodeCacheSafe(this.controls[i])) { return false; }
         }
@@ -361,10 +347,7 @@ public class HudLayer {
 
         this.cleanStreak = this.cleanStreak + 1;
         bool isPartial = app.Damage != null && app.Damage.partialFrame;
-        if (this.cleanStreak < 2 || isPartial) {
-            this.PaintDirect(app, generation, prepared);
-            return;
-        }
+        if (this.cleanStreak < 2 || isPartial) { this.PaintDirect(app, generation, prepared); return; }
 
         if (this.cacheCanvas == null) {
             this.cacheCanvas = new Canvas(cw, ch);
@@ -390,9 +373,7 @@ public class HudLayer {
                     break;
                 }
             }
-        } finally {
-            app.canvas = dst;
-        }
+        } finally { app.canvas = dst; }
 
         if (aborted || (app.Anim != null && app.Anim.animRequestCount > 0)) {
             this.cacheValid = false;

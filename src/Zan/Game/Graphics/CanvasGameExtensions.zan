@@ -12,28 +12,26 @@ namespace Zan.Game.Graphics;
 // 保持 Zan.Gui 纯净零游戏依赖，同时不再依赖或打包原生 zan_game 动态库；
 // 全平台（Windows / macOS / Linux / Android / OHOS / WASM）共享同一套纯 Zan 3D 渲染管线。
 public static class CanvasGameExtensions {
-    public static string GpuDiagReport() {
-        return GameGpuResources.DiagReport();
-    }
+    public static string GpuDiagReport() { return GameGpuResources.DiagReport(); }
 
     public static int SpriteHandle(this Canvas c, string key) {
         if (c == null) { return 0; }
-        return GameGpuState.SpriteHandle(key);
+        return GameSpriteTable.SpriteHandle(key);
     }
 
     public static int BakeSprite(this Canvas c, string key, int x, int y, int w, int h) {
         if (c == null) { return 0; }
-        return GameGpuState.BakeSprite(key, c.SurfaceId(), x, y, w, h);
+        return GameSpriteTable.BakeSprite(key, c.SurfaceId(), x, y, w, h);
     }
 
     public static int BakeSprite(this Canvas c, string key) {
         if (c == null) { return 0; }
-        return GameGpuState.BakeSprite(key, c.SurfaceId(), 0, 0, c.Width(), c.Height());
+        return GameSpriteTable.BakeSprite(key, c.SurfaceId(), 0, 0, c.Width(), c.Height());
     }
 
     public static void DrawSprites(this Canvas c, int handle, nint quads, int count) {
         if (c == null || handle <= 0 || count <= 0) { return; }
-        GameGpuState.SpriteBatch(c.SurfaceId(), handle, quads, count);
+        GameSpriteTable.SpriteBatch(c.SurfaceId(), handle, quads, count);
     }
 
     // CreateMeshEx 在返回前完成 BufferData。仅在调用期间借用网格数组，无全局暂存或二次封送。
@@ -62,9 +60,7 @@ public static class CanvasGameExtensions {
     public static int DrawMesh3D(this Canvas c, int mesh, float[] mvpColumnMajor, int color,
     string texture) {
         if (c == null || mvpColumnMajor == null || mvpColumnMajor.Length < 16) { return 0; }
-        if (cachedMvpPtr == 0) {
-            cachedMvpPtr = NativeMemory.Alloc(64);
-        }
+        if (cachedMvpPtr == 0) { cachedMvpPtr = NativeMemory.Alloc(64); }
         Span<float> ms = new Span<float>(cachedMvpPtr, 16);
         for (int i = 0; i < 16; i = i + 1) { ms[i] = mvpColumnMajor[i]; }
         string texKey = texture == null ? "" : texture;
@@ -73,9 +69,7 @@ public static class CanvasGameExtensions {
 
     public static int DrawMesh3D(this Canvas c, int mesh, Mat4 mvp, int color, string texture) {
         if (c == null || mvp.IsZero()) { return 0; }
-        if (cachedMvpPtr == 0) {
-            cachedMvpPtr = NativeMemory.Alloc(64);
-        }
+        if (cachedMvpPtr == 0) { cachedMvpPtr = NativeMemory.Alloc(64); }
         mvp.ToColumnMajorPtr(cachedMvpPtr);
         string texKey = texture == null ? "" : texture;
         return GameGpuRenderer.Draw3D(c.SurfaceId(), mesh, cachedMvpPtr, color, texKey);
@@ -89,9 +83,7 @@ public static class CanvasGameExtensions {
         (colors == null || colors.Length < count * 3)) { return 0; }
         int dirBytes = count * 3 * 4;
         if (dirBytes > lightDirsCap) {
-            if (lightDirsBuf != 0) {
-                NativeMemory.Free(lightDirsBuf);
-            }
+            if (lightDirsBuf != 0) { NativeMemory.Free(lightDirsBuf); }
             lightDirsBuf = NativeMemory.Alloc(dirBytes < 96 ? 96 : dirBytes * 2);
             lightDirsCap = dirBytes < 96 ? 96 : dirBytes * 2;
         }
@@ -100,9 +92,7 @@ public static class CanvasGameExtensions {
             for (int i = 0; i < count * 3; i = i + 1) { ds[i] = dirs[i]; }
             int colorBytes = colors.Length * 4;
             if (colorBytes > lightColorsCap) {
-                if (lightColorsBuf != 0) {
-                    NativeMemory.Free(lightColorsBuf);
-                }
+                if (lightColorsBuf != 0) { NativeMemory.Free(lightColorsBuf); }
                 lightColorsBuf = NativeMemory.Alloc(
                 colorBytes < 96 ? 96 : colorBytes * 2);
                 lightColorsCap = colorBytes < 96 ? 96 : colorBytes * 2;
@@ -110,9 +100,7 @@ public static class CanvasGameExtensions {
             Span<float> cs = new Span<float>(lightColorsBuf, colors.Length);
             for (int i = 0; i < colors.Length; i = i + 1) { cs[i] = colors[i]; }
         }
-        if (lightAmbientBuf == 0) {
-            lightAmbientBuf = NativeMemory.Alloc(12);
-        }
+        if (lightAmbientBuf == 0) { lightAmbientBuf = NativeMemory.Alloc(12); }
         nint ambientPtr = 0;
         if (ambient != null && ambient.Length >= 3) {
             Span<float> ab = new Span<float>(lightAmbientBuf, 3);
@@ -211,9 +199,7 @@ public static class CanvasGameExtensions {
         GameGpuState.SetFog3D(enabled ? 1 : 0, r, g, b, startDist, endDist);
     }
 
-    private static void WriteMat4ColumnMajor(nint dst, Mat4 mat) {
-        mat.ToColumnMajorPtr(dst);
-    }
+    private static void WriteMat4ColumnMajor(nint dst, Mat4 mat) { mat.ToColumnMajorPtr(dst); }
 
     private static void EnsureMatBuffers() {
         if (cachedMvpPtr == 0) { cachedMvpPtr = NativeMemory.Alloc(64); }
@@ -270,10 +256,7 @@ public static class CanvasGameExtensions {
         EnsureMatBuffers();
         WriteMat4ColumnMajor(cachedMvpPtr, mvp);
         nint modelPtr = 0;
-        if (!model.IsZero()) {
-            WriteMat4ColumnMajor(cachedModelPtr, model);
-            modelPtr = cachedModelPtr;
-        }
+        if (!model.IsZero()) { WriteMat4ColumnMajor(cachedModelPtr, model); modelPtr = cachedModelPtr; }
         string texKey = texture == null ? "" : texture;
         return GameGpuRenderer.Draw3DEx(c.SurfaceId(), mesh, cachedMvpPtr, modelPtr, color, texKey);
     }
@@ -380,9 +363,7 @@ public static class CanvasGameExtensions {
     public static int SetBones3D(this Canvas c, float[] columnMajorMatrices16, int boneCount) {
         if (c == null || boneCount < 0 || boneCount > 64) { return 0; }
         if (boneCount == 0) { return GameGpuState.SetBones3D(0, 0); }
-        if (columnMajorMatrices16 == null || columnMajorMatrices16.Length < boneCount * 16) {
-            return 0;
-        }
+        if (columnMajorMatrices16 == null || columnMajorMatrices16.Length < boneCount * 16) { return 0; }
         int bytes = boneCount * 16 * 4;
         if (bytes > cachedBonesCap) {
             if (cachedBonesPtr != 0) { NativeMemory.Free(cachedBonesPtr); }
@@ -413,10 +394,7 @@ public static class CanvasGameExtensions {
         EnsureMatBuffers();
         WriteMat4ColumnMajor(cachedMvpPtr, mvp);
         nint modelPtr = 0;
-        if (!model.IsZero()) {
-            WriteMat4ColumnMajor(cachedModelPtr, model);
-            modelPtr = cachedModelPtr;
-        }
+        if (!model.IsZero()) { WriteMat4ColumnMajor(cachedModelPtr, model); modelPtr = cachedModelPtr; }
         string texKey = texture == null ? "" : texture;
         return GameGpuRenderer.Draw3DSkinned(c.SurfaceId(), mesh, cachedMvpPtr, modelPtr, color, texKey);
     }
@@ -517,9 +495,7 @@ public static class CanvasGameExtensions {
         int id = c.SurfaceId();
         if (GuiRuntime.IsRenderThreadActive()) {
             GuiRuntime.EnqueueRenderJob(() => { GameGpuResources.SetOpaque(id, on); });
-        } else {
-            GameGpuResources.SetOpaque(id, on);
-        }
+        } else { GameGpuResources.SetOpaque(id, on); }
     }
 
     // 开启 3D 离屏缩放渲染（renderScale < 0.99 时在缩小 FBO 中光栅化 3D/屏幕光照/泛光，
@@ -1122,9 +1098,7 @@ public static class CanvasGameExtensions {
     }
 
     // 切镜头或场景重载时清空 TAA 历史帧缓存，避免首帧残影。
-    public static void ResetTaaHistory3D(this Canvas c) {
-        GameGpuTaa.ResetHistory();
-    }
+    public static void ResetTaaHistory3D(this Canvas c) { GameGpuTaa.ResetHistory(); }
 
     // 执行屏幕空间反射（SSR）：IGN 抖动自适应光线步进 + 5 次二分精化 + 菲涅尔衰减。
     public static int ScreenReflections3D(this Canvas c, Camera3D camera,
@@ -1167,7 +1141,5 @@ public static class CanvasGameExtensions {
     }
 
     // 关闭预过滤 IBL，回退至解析天空环境光。
-    public static void DisableIbl3D(this Canvas c) {
-        GameGpuIbl.Disable();
-    }
+    public static void DisableIbl3D(this Canvas c) { GameGpuIbl.Disable(); }
 }

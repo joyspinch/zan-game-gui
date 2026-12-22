@@ -1,0 +1,642 @@
+#if (((MACOS || IOS) && ARM64) || WINDOWS) && !ZAN_GAME_WITH_GL && !ZAN_GUI_WITH_GL
+using System;
+using System.Collections.Generic;
+using Zan.Drawing.Imaging;
+using Zan.Game.Graphics;
+using Zan.Gui.Graphics;
+using Zan.Render3D.Rhi.Universal;
+
+namespace Zan.Game.Graphics.Gpu;
+
+// Apple Silicon (Metal) 与 Windows (Direct3D 12) 单轨原生 3D 渲染桥：
+// 直接复用 GuiRuntime 原生设备句柄与 UniversalRenderer3D，经 BlitExternalGpuTexture 零拷贝合成回 2D 表面，
+// 零 OpenGL 符号、零 Metal/D3D12 -> GL 降级切换。
+internal static class GameNativeRhi3D {
+    private static UniversalRenderer3D uni;
+    private static int uniW;
+    private static int uniH;
+    private static nint uniSharedDev;
+    private static Dictionary<int, NativeMeshSlot3D> meshMap;
+    private static List<NativeMeshSlot3D> meshList;
+    private static Dictionary<string, long> texMap;
+    private static int nextMeshId = 1;
+    private static Dictionary<int, bool> opaqueSurfaces;
+
+    private static List<UniversalDrawItem3D> frameItems;
+    private static List<UniversalDrawItem3D> itemPool;
+    private static List<float[]> matPool;
+    private static int matPoolUsed;
+    private static List<long> transientMeshes;
+    private static UniversalLighting3D frameLighting;
+    private static float[] frameVp = new float[16];
+    private static float[] invVpScratch = new float[16];
+    private static float[] invMdlScratch = new float[16];
+    private static float[] mulScratch = new float[16];
+    private static bool frameActive;
+    private static bool batchActive;
+    private static int activeSurface = -1;
+    private static bool frameVpValid;
+    private static bool hasSkybox;
+    private static float skyClearR;
+    private static float skyClearG;
+    private static float skyClearB;
+    private static float frameExposure = 1.0f;
+    private static nint rgbaScratch;
+    private static long rgbaScratchCap;
+
+    public static long DiagMeshCount;
+    public static long DiagMeshBytes;
+    public static long DiagTexCount;
+
+    private static void EnsureTables() {
+        GameGpuState.EnsureInit();
+        if (meshMap == null) {
+            meshMap = new Dictionary<int, NativeMeshSlot3D>();
+            meshList = new List<NativeMeshSlot3D>();
+            texMap = new Dictionary<string, long>();
+            opaqueSurfaces = new Dictionary<int, bool>();
+            frameItems = new List<UniversalDrawItem3D>();
+            itemPool = new List<UniversalDrawItem3D>();
+            matPool = new List<float[]>();
+            transientMeshes = new List<long>();
+            frameLighting = new UniversalLighting3D();
+            frameLighting.FlipYForVulkanViewProj = false;
+            GameSpriteTable.OnFocusLostTrim = TrimScratch;
+        }
+    }
+
+    public static void TrimScratch() {
+        if (rgbaScratch != (nint)0) {
+            NativeMemory.Free(rgbaScratch);
+            rgbaScratch = (nint)0;
+            rgbaScratchCap = 0L;
+        }
+    }
+
+    public static void SetOpaque(int surfaceId, bool on) { EnsureTables(); opaqueSurfaces[surfaceId] = on; }
+
+    public static bool IsOpaque(int surfaceId) {
+        if (opaqueSurfaces == null) { return false; }
+        bool v = false;
+        return opaqueSurfaces.TryGetValue(surfaceId, out v) && v;
+    }
+
+    public static string DiagReport() {
+        string bk = uni != null && uni.IsReady ? uni.ActiveDeviceName : "native-rhi-idle";
+        return "rhi=" + bk + " meshes=" + Convert.ToString(DiagMeshCount) + " tex=" + Convert.ToString(DiagTexCount);
+    }
+
+    private static bool EnsureRenderer(int surfaceId, out int w, out int h) {
+        EnsureTables();
+        w = 0;
+        h = 0;
+        if (surfaceId <= 0 || !GuiRuntime.TryGetSurfaceSize(surfaceId, out w, out h) || w <= 0 || h <= 0) { return false; }
+        nint sharedDev = GuiRuntime.ActiveGpuDevicePtr();
+        if (uni != null && uni.IsReady && uniW == w && uniH == h && uniSharedDev == sharedDev) { return true; }
+        if (uni != null) { uni.Dispose(); uni = null; }
+        texMap.Clear();
+        DiagTexCount = 0L;
+        for (int i = 0; i < meshList.Count; i = i + 1) { meshList[i].UniHandle = 0L; }
+        UniversalRenderer3D r = new UniversalRenderer3D();
+        if (sharedDev != (nint)0) { r.SetSharedNativeDevice(sharedDev); }
+        if (!r.InitializeAuto(w, h)) { r.Dispose(); return false; }
+        uni = r;
+        uniW = w;
+        uniH = h;
+        uniSharedDev = sharedDev;
+        for (int i = 0; i < meshList.Count; i = i + 1) {
+            NativeMeshSlot3D m = meshList[i];
+            if (m != null && m.Verts48 != (nint)0 && m.IndicesU32 != (nint)0) {
+                m.UniHandle = uni.CreateMesh(m.Verts48, m.VertexCount, m.IndicesU32, m.IndexCount);
+            }
+        }
+        return true;
+    }
+
+    public static int CreateMeshEx(int surfaceId, nint verts, int count, nint indices, int indexCount, int flags) {
+        EnsureTables();
+        bool skinned = (flags & 2) != 0;
+        bool colored = !skinned && (flags & 1) != 0;
+        int srcFloats = skinned ? 16 : (colored ? 12 : 8);
+        if (verts == (nint)0 || indices == (nint)0 || count <= 0 || count > 65536 || indexCount <= 0 || meshList.Count >= 16384) {
+            return 0;
+        }
+        Span<ushort> idxSrc = new Span<ushort>(indices, indexCount);
+        for (int i = 0; i < indexCount; i = i + 1) {
+            if ((int)idxSrc[i] >= count) { return 0; }
+        }
+        nint v48 = NativeMemory.Alloc((long)count * 48L);
+        nint i32 = NativeMemory.Alloc((long)indexCount * 4L);
+        if (v48 == (nint)0 || i32 == (nint)0) {
+            if (v48 != (nint)0) { NativeMemory.Free(v48); }
+            if (i32 != (nint)0) { NativeMemory.Free(i32); }
+            return 0;
+        }
+        Span<float> vs = new Span<float>(verts, count * srcFloats);
+        Span<float> vd = new Span<float>(v48, count * 12);
+        for (int v = 0; v < count; v = v + 1) {
+            int so = v * srcFloats;
+            int doff = v * 12;
+            vd[doff + 0] = vs[so + 0];
+            vd[doff + 1] = vs[so + 1];
+            vd[doff + 2] = vs[so + 2];
+            vd[doff + 3] = vs[so + 3];
+            vd[doff + 4] = vs[so + 4];
+            vd[doff + 5] = vs[so + 5];
+            vd[doff + 6] = vs[so + 6];
+            vd[doff + 7] = vs[so + 7];
+            if (colored) {
+                vd[doff + 8] = vs[so + 8];
+                vd[doff + 9] = vs[so + 9];
+                vd[doff + 10] = vs[so + 10];
+                vd[doff + 11] = vs[so + 11];
+            } else {
+                vd[doff + 8] = 1.0f;
+                vd[doff + 9] = 1.0f;
+                vd[doff + 10] = 1.0f;
+                vd[doff + 11] = 1.0f;
+            }
+        }
+        Span<uint> idst = new Span<uint>(i32, indexCount);
+        for (int i = 0; i < indexCount; i = i + 1) { idst[i] = (uint)idxSrc[i]; }
+        NativeMeshSlot3D slot = new NativeMeshSlot3D();
+        slot.Id = nextMeshId;
+        nextMeshId = nextMeshId + 1;
+        slot.VertexCount = count;
+        slot.IndexCount = indexCount;
+        slot.Colored = colored;
+        slot.Skinned = skinned;
+        slot.Verts48 = v48;
+        slot.IndicesU32 = i32;
+        if (skinned) {
+            long skinBytes = (long)count * 64L;
+            slot.SkinSrc64 = NativeMemory.Alloc(skinBytes);
+            slot.SkinWork48 = NativeMemory.Alloc((long)count * 48L);
+            if (slot.SkinSrc64 != (nint)0) { NativeMemory.Copy(slot.SkinSrc64, verts, skinBytes); }
+        }
+        int sw; int sh;
+        if (surfaceId > 0 && EnsureRenderer(surfaceId, out sw, out sh) && uni != null && uni.IsReady) {
+            slot.UniHandle = uni.CreateMesh(slot.Verts48, count, slot.IndicesU32, indexCount);
+        }
+        meshList.Add(slot);
+        meshMap[slot.Id] = slot;
+        DiagMeshCount = DiagMeshCount + 1L;
+        DiagMeshBytes = DiagMeshBytes + (long)count * 48L + (long)indexCount * 4L;
+        return slot.Id;
+    }
+
+    public static void DeleteMesh(int surfaceId, int id) {
+        if (id <= 0 || meshMap == null) { return; }
+        NativeMeshSlot3D m = null;
+        if (!meshMap.TryGetValue(id, out m) || m == null) { return; }
+        if (uni != null && uni.IsReady && m.UniHandle > 0L) { uni.DestroyMesh(m.UniHandle); }
+        DiagMeshBytes = DiagMeshBytes - ((long)m.VertexCount * 48L + (long)m.IndexCount * 4L);
+        if (DiagMeshCount > 0L) { DiagMeshCount = DiagMeshCount - 1L; }
+        m.Dispose();
+        meshMap.Remove(id);
+        meshList.Remove(m);
+    }
+
+    private static long ResolveTexture(string texKey) {
+        if (texKey == null || texKey.Length == 0 || uni == null || !uni.IsReady) { return 0L; }
+        long h = 0L;
+        if (texMap.TryGetValue(texKey, out h)) { return h; }
+        nint viewPtr = ImageCodec.View(texKey);
+        if (viewPtr == (nint)0) { return 0L; }
+        int ps = sizeof(nint);
+        nint px = new Span<nint>(viewPtr, 1)[0];
+        int w = new Span<int>(viewPtr + (nint)ps, 1)[0];
+        int th = new Span<int>(viewPtr + (nint)(ps + 4), 1)[0];
+        int stride = new Span<int>(viewPtr + (nint)(ps + 8), 1)[0];
+        if (px == (nint)0 || w <= 0 || th <= 0 || stride < w) { return 0L; }
+        long need = (long)w * (long)th * 4L;
+        if (rgbaScratch == (nint)0 || rgbaScratchCap < need) {
+            if (rgbaScratch != (nint)0) { NativeMemory.Free(rgbaScratch); }
+            rgbaScratch = NativeMemory.Alloc(need);
+            rgbaScratchCap = rgbaScratch != (nint)0 ? need : 0L;
+        }
+        if (rgbaScratch == (nint)0) { return 0L; }
+        Span<uint> dst = new Span<uint>(rgbaScratch, w * th);
+        for (int y = 0; y < th; y = y + 1) {
+            Span<uint> row = new Span<uint>(px + (nint)((long)y * (long)stride * 4L), w);
+            int baseIdx = y * w;
+            for (int x = 0; x < w; x = x + 1) {
+                uint argb = row[x];
+                uint a = argb & 0xFF000000u;
+                uint r = (argb >> 16) & 0xFFu;
+                uint g = argb & 0x0000FF00u;
+                uint b = (argb & 0xFFu) << 16;
+                dst[baseIdx + x] = a | b | g | r;
+            }
+        }
+        long created = uni.CreateTextureRgba8(w, th, rgbaScratch);
+        if (created > 0L) { texMap[texKey] = created; DiagTexCount = DiagTexCount + 1L; }
+        return created;
+    }
+
+    private static float[] NextMat16() {
+        float[] m;
+        if (matPoolUsed < matPool.Count) {
+            m = matPool[matPoolUsed];
+        } else { m = new float[16]; matPool.Add(m); }
+        matPoolUsed = matPoolUsed + 1;
+        return m;
+    }
+
+    private static UniversalDrawItem3D NextItem() {
+        UniversalDrawItem3D it;
+        int idx = frameItems.Count;
+        if (idx < itemPool.Count) {
+            it = itemPool[idx];
+        } else { it = new UniversalDrawItem3D(); itemPool.Add(it); }
+        frameItems.Add(it);
+        return it;
+    }
+
+    private static void ResetFrameRecording(int surfaceId) {
+        frameItems.Clear();
+        matPoolUsed = 0;
+        activeSurface = surfaceId;
+        frameVpValid = false;
+        GameGpuState.FrameSurface = surfaceId;
+    }
+
+    public static int BeginFrame3D(int surfaceId) {
+        int w; int h;
+        if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
+        frameActive = true;
+        ResetFrameRecording(surfaceId);
+        return 1;
+    }
+
+    public static int Draw3DBatchBegin(int surfaceId) {
+        int w; int h;
+        if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
+        batchActive = true;
+        GameGpuState.BatchSurface = surfaceId;
+        if (!frameActive) { ResetFrameRecording(surfaceId); }
+        return 1;
+    }
+
+    public static int Draw3DBatchEnd(int surfaceId) {
+        if (!batchActive) { return 0; }
+        batchActive = false;
+        GameGpuState.BatchSurface = -1;
+        if (!frameActive) { FlushAndPresent(surfaceId); }
+        return 1;
+    }
+
+    public static void EndFrame3D() {
+        if (!frameActive) { return; }
+        int sid = activeSurface;
+        frameActive = false;
+        GameGpuState.FrameSurface = -1;
+        FlushAndPresent(sid);
+    }
+
+    public static int Skybox3D(int surfaceId, nint camBasis9, float tanHalfFov, float aspect,
+                               nint sunDir3, nint topRgb3, nint horizonRgb3, nint groundRgb3) {
+        int w; int h;
+        if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
+        hasSkybox = true;
+        if (horizonRgb3 != (nint)0 && topRgb3 != (nint)0) {
+            Span<float> top = new Span<float>(topRgb3, 3);
+            Span<float> hor = new Span<float>(horizonRgb3, 3);
+            skyClearR = top[0] * 0.45f + hor[0] * 0.55f;
+            skyClearG = top[1] * 0.45f + hor[1] * 0.55f;
+            skyClearB = top[2] * 0.45f + hor[2] * 0.55f;
+        } else {
+            skyClearR = 0.08f;
+            skyClearG = 0.10f;
+            skyClearB = 0.16f;
+        }
+        if (!frameActive && !batchActive) { activeSurface = surfaceId; FlushAndPresent(surfaceId); }
+        return 1;
+    }
+
+    public static int PostProcess3D(int surfaceId, float exposure, int tonemapMode,
+                                    float vignette, float bloomThreshold, float bloomIntensity) {
+        frameExposure = exposure > 0.05f ? exposure : 1.0f;
+        return 1;
+    }
+
+    private static bool IsNonZeroMat(nint ptr) {
+        if (ptr == (nint)0) { return false; }
+        Span<float> s = new Span<float>(ptr, 16);
+        for (int i = 0; i < 16; i = i + 1) {
+            if (s[i] != 0.0f) { return true; }
+        }
+        return false;
+    }
+
+    private static bool TryInvertColMajor(float[] m, float[] invOut) {
+        float a00 = m[0];  float a01 = m[4];  float a02 = m[8];  float a03 = m[12];
+        float a10 = m[1];  float a11 = m[5];  float a12 = m[9];  float a13 = m[13];
+        float a20 = m[2];  float a21 = m[6];  float a22 = m[10]; float a23 = m[14];
+        float a30 = m[3];  float a31 = m[7];  float a32 = m[11]; float a33 = m[15];
+
+        float b00 = a00 * a11 - a01 * a10;
+        float b01 = a00 * a12 - a02 * a10;
+        float b02 = a00 * a13 - a03 * a10;
+        float b03 = a01 * a12 - a02 * a11;
+        float b04 = a01 * a13 - a03 * a11;
+        float b05 = a02 * a13 - a03 * a12;
+        float b06 = a20 * a31 - a21 * a30;
+        float b07 = a20 * a32 - a22 * a30;
+        float b08 = a20 * a33 - a23 * a30;
+        float b09 = a21 * a32 - a22 * a31;
+        float b10 = a21 * a33 - a23 * a31;
+        float b11 = a22 * a33 - a23 * a32;
+
+        float det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+        if (det > -1e-8f && det < 1e-8f) { return false; }
+        float invDet = 1.0f / det;
+
+        invOut[0]  = ( a11 * b11 - a12 * b10 + a13 * b09) * invDet;
+        invOut[1]  = (-a10 * b11 + a12 * b08 - a13 * b07) * invDet;
+        invOut[2]  = ( a10 * b10 - a11 * b08 + a13 * b06) * invDet;
+        invOut[3]  = (-a10 * b09 + a11 * b07 - a12 * b06) * invDet;
+        invOut[4]  = (-a01 * b11 + a02 * b10 - a03 * b09) * invDet;
+        invOut[5]  = ( a00 * b11 - a02 * b08 + a03 * b07) * invDet;
+        invOut[6]  = (-a00 * b10 + a01 * b08 - a03 * b06) * invDet;
+        invOut[7]  = ( a00 * b09 - a01 * b07 + a02 * b06) * invDet;
+        invOut[8]  = ( a31 * b05 - a32 * b04 + a33 * b03) * invDet;
+        invOut[9]  = (-a30 * b05 + a32 * b02 - a33 * b01) * invDet;
+        invOut[10] = ( a30 * b04 - a31 * b02 + a33 * b00) * invDet;
+        invOut[11] = (-a30 * b03 + a31 * b01 - a32 * b00) * invDet;
+        invOut[12] = (-a21 * b05 + a22 * b04 - a23 * b03) * invDet;
+        invOut[13] = ( a20 * b05 - a22 * b02 + a23 * b01) * invDet;
+        invOut[14] = (-a20 * b04 + a21 * b02 - a23 * b00) * invDet;
+        invOut[15] = ( a20 * b03 - a21 * b01 + a22 * b00) * invDet;
+        return true;
+    }
+
+    private static void UnpackColor(int argb, out float r, out float g, out float b) {
+        r = (float)((argb >> 16) & 255) / 255.0f;
+        g = (float)((argb >> 8) & 255) / 255.0f;
+        b = (float)(argb & 255) / 255.0f;
+        if (GameGpuState.FloatBuf != (nint)0) {
+            Span<float> em = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffEmissive, 3);
+            r = r + em[0];
+            g = g + em[1];
+            b = b + em[2];
+        }
+    }
+
+    private static long ResolveMeshHandle(NativeMeshSlot3D m, bool applySkinning) {
+        if (m == null || uni == null || !uni.IsReady) { return 0L; }
+        if (applySkinning && m.Skinned && m.SkinSrc64 != (nint)0 && m.SkinWork48 != (nint)0 && GameGpuState.BoneCount > 0) {
+            int bc = GameGpuState.BoneCount;
+            if (bc > GameGpuState.MaxBones) { bc = GameGpuState.MaxBones; }
+            Span<float> bones = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffBones, bc * 16);
+            Span<float> src = new Span<float>(m.SkinSrc64, m.VertexCount * 16);
+            Span<float> dst = new Span<float>(m.SkinWork48, m.VertexCount * 12);
+            for (int v = 0; v < m.VertexCount; v = v + 1) {
+                int so = v * 16;
+                int doff = v * 12;
+                float px = src[so + 0]; float py = src[so + 1]; float pz = src[so + 2];
+                float nx = src[so + 3]; float ny = src[so + 4]; float nz = src[so + 5];
+                float ox = 0.0f; float oy = 0.0f; float oz = 0.0f;
+                float onx = 0.0f; float ony = 0.0f; float onz = 0.0f;
+                float wSum = 0.0f;
+                for (int k = 0; k < 4; k = k + 1) {
+                    float w = src[so + 12 + k];
+                    if (w <= 0.0001f) { continue; }
+                    int bi = (int)(src[so + 8 + k] + 0.5f);
+                    if (bi < 0) { bi = 0; }
+                    if (bi >= bc) { bi = bc - 1; }
+                    int bo = bi * 16;
+                    ox = ox + w * (bones[bo + 0] * px + bones[bo + 4] * py + bones[bo + 8] * pz + bones[bo + 12]);
+                    oy = oy + w * (bones[bo + 1] * px + bones[bo + 5] * py + bones[bo + 9] * pz + bones[bo + 13]);
+                    oz = oz + w * (bones[bo + 2] * px + bones[bo + 6] * py + bones[bo + 10] * pz + bones[bo + 14]);
+                    onx = onx + w * (bones[bo + 0] * nx + bones[bo + 4] * ny + bones[bo + 8] * nz);
+                    ony = ony + w * (bones[bo + 1] * nx + bones[bo + 5] * ny + bones[bo + 9] * nz);
+                    onz = onz + w * (bones[bo + 2] * nx + bones[bo + 6] * ny + bones[bo + 10] * nz);
+                    wSum = wSum + w;
+                }
+                if (wSum <= 0.0001f) { ox = px; oy = py; oz = pz; onx = nx; ony = ny; onz = nz; }
+                dst[doff + 0] = ox;  dst[doff + 1] = oy;  dst[doff + 2] = oz;
+                dst[doff + 3] = onx; dst[doff + 4] = ony; dst[doff + 5] = onz;
+                dst[doff + 6] = src[so + 6]; dst[doff + 7] = src[so + 7];
+                dst[doff + 8] = 1.0f; dst[doff + 9] = 1.0f; dst[doff + 10] = 1.0f; dst[doff + 11] = 1.0f;
+            }
+            long th = uni.CreateMesh(m.SkinWork48, m.VertexCount, m.IndicesU32, m.IndexCount);
+            if (th > 0L) { transientMeshes.Add(th); return th; }
+        }
+        if (m.UniHandle <= 0L && m.Verts48 != (nint)0 && m.IndicesU32 != (nint)0) {
+            m.UniHandle = uni.CreateMesh(m.Verts48, m.VertexCount, m.IndicesU32, m.IndexCount);
+        }
+        return m.UniHandle;
+    }
+
+    private static int EnqueueSingle(int surfaceId, int meshId, nint mvpPtr, nint modelPtr, int color, string texture, bool skinned) {
+        if (mvpPtr == (nint)0 || meshId <= 0 || surfaceId <= 0) { return 0; }
+        int w; int h;
+        if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
+        NativeMeshSlot3D m = null;
+        if (!meshMap.TryGetValue(meshId, out m) || m == null) { return 0; }
+        bool autoFlush = !frameActive && !batchActive;
+        if (autoFlush) { ResetFrameRecording(surfaceId); }
+        long mh = ResolveMeshHandle(m, skinned);
+        if (mh <= 0L) { return 0; }
+
+        Span<float> mvp = new Span<float>(mvpPtr, 16);
+        float[] itemModel = NextMat16();
+        bool hasModel = IsNonZeroMat(modelPtr);
+        if (hasModel) {
+            Span<float> ms = new Span<float>(modelPtr, 16);
+            for (int i = 0; i < 16; i = i + 1) { itemModel[i] = ms[i]; }
+            if (!frameVpValid) {
+                for (int i = 0; i < 16; i = i + 1) { mulScratch[i] = mvp[i]; }
+                if (TryInvertColMajor(itemModel, invMdlScratch)) {
+                    UniversalLighting3D.MatMulColMajorInto(mulScratch, invMdlScratch, frameVp);
+                    frameVpValid = true;
+                }
+            }
+        }
+        if (!frameVpValid) {
+            for (int i = 0; i < 16; i = i + 1) { frameVp[i] = (i % 5 == 0) ? 1.0f : 0.0f; itemModel[i] = mvp[i]; }
+            frameVpValid = true;
+        } else if (!hasModel) {
+            for (int i = 0; i < 16; i = i + 1) { mulScratch[i] = mvp[i]; }
+            if (TryInvertColMajor(frameVp, invVpScratch)) {
+                UniversalLighting3D.MatMulColMajorInto(invVpScratch, mulScratch, itemModel);
+            } else {
+                for (int i = 0; i < 16; i = i + 1) { itemModel[i] = mvp[i]; }
+            }
+        }
+
+        UniversalDrawItem3D it = NextItem();
+        it.MeshHandle = mh;
+        it.ModelColMajor = itemModel;
+        it.TextureHandle = ResolveTexture(texture);
+        float cr; float cg; float cb;
+        UnpackColor(color, out cr, out cg, out cb);
+        it.AlbedoR = cr;
+        it.AlbedoG = cg;
+        it.AlbedoB = cb;
+        it.Roughness = GameGpuState.MatRoughness;
+        it.Metallic = GameGpuState.MatMetallic;
+        GameGpuFrameStats.Draw(1);
+
+        if (autoFlush) { return FlushAndPresent(surfaceId) ? 1 : 0; }
+        return 1;
+    }
+
+    public static int Draw3DEx(int surfaceId, int meshId, nint mvp, nint model, int color, string texture) {
+        return EnqueueSingle(surfaceId, meshId, mvp, model, color, texture, false);
+    }
+
+    public static int Draw3D(int surfaceId, int meshId, nint mvp, int color, string texture) {
+        return EnqueueSingle(surfaceId, meshId, mvp, (nint)0, color, texture, false);
+    }
+
+    public static int Draw3DSkinned(int surfaceId, int meshId, nint mvp, nint model, int color, string texture) {
+        return EnqueueSingle(surfaceId, meshId, mvp, model, color, texture, true);
+    }
+
+    public static int Draw3DBatch(int surfaceId, int meshId, string texture, nint instances, int count) {
+        if (surfaceId <= 0 || instances == (nint)0 || count <= 0 || meshId <= 0) { return 0; }
+        int w; int h;
+        if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
+        NativeMeshSlot3D m = null;
+        if (!meshMap.TryGetValue(meshId, out m) || m == null) { return 0; }
+        long mh = ResolveMeshHandle(m, false);
+        if (mh <= 0L) { return 0; }
+        if (!frameVpValid) {
+            for (int i = 0; i < 16; i = i + 1) { frameVp[i] = (i % 5 == 0) ? 1.0f : 0.0f; }
+            frameVpValid = true;
+        }
+        bool hasInvVp = TryInvertColMajor(frameVp, invVpScratch);
+        long texH = ResolveTexture(texture);
+        Span<float> inst = new Span<float>(instances, count * 20);
+        for (int n = 0; n < count; n = n + 1) {
+            int baseOff = n * 20;
+            float[] mdl = NextMat16();
+            for (int k = 0; k < 16; k = k + 1) { mulScratch[k] = inst[baseOff + k]; }
+            if (hasInvVp) {
+                UniversalLighting3D.MatMulColMajorInto(invVpScratch, mulScratch, mdl);
+            } else {
+                for (int k = 0; k < 16; k = k + 1) { mdl[k] = mulScratch[k]; }
+            }
+            UniversalDrawItem3D it = NextItem();
+            it.MeshHandle = mh;
+            it.ModelColMajor = mdl;
+            it.TextureHandle = texH;
+            it.AlbedoR = inst[baseOff + 16];
+            it.AlbedoG = inst[baseOff + 17];
+            it.AlbedoB = inst[baseOff + 18];
+            it.Roughness = GameGpuState.MatRoughness;
+            it.Metallic = GameGpuState.MatMetallic;
+        }
+        GameGpuFrameStats.Draw(count);
+        return 1;
+    }
+
+    public static int Draw3DBatchLit(int surfaceId, int meshId, string texture, nint vp, nint instances, int count) {
+        if (surfaceId <= 0 || vp == (nint)0 || instances == (nint)0 || count <= 0 || meshId <= 0) { return 0; }
+        int w; int h;
+        if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
+        NativeMeshSlot3D m = null;
+        if (!meshMap.TryGetValue(meshId, out m) || m == null) { return 0; }
+        long mh = ResolveMeshHandle(m, false);
+        if (mh <= 0L) { return 0; }
+        Span<float> vps = new Span<float>(vp, 16);
+        for (int i = 0; i < 16; i = i + 1) { frameVp[i] = vps[i]; }
+        frameVpValid = true;
+        long texH = ResolveTexture(texture);
+        float emR = 0.0f; float emG = 0.0f; float emB = 0.0f;
+        if (GameGpuState.FloatBuf != (nint)0) {
+            Span<float> em = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffEmissive, 3);
+            emR = em[0]; emG = em[1]; emB = em[2];
+        }
+        Span<float> inst = new Span<float>(instances, count * 20);
+        for (int n = 0; n < count; n = n + 1) {
+            int baseOff = n * 20;
+            float[] mdl = NextMat16();
+            for (int k = 0; k < 16; k = k + 1) { mdl[k] = inst[baseOff + k]; }
+            UniversalDrawItem3D it = NextItem();
+            it.MeshHandle = mh;
+            it.ModelColMajor = mdl;
+            it.TextureHandle = texH;
+            it.AlbedoR = inst[baseOff + 16] + emR;
+            it.AlbedoG = inst[baseOff + 17] + emG;
+            it.AlbedoB = inst[baseOff + 18] + emB;
+            it.Roughness = GameGpuState.MatRoughness;
+            it.Metallic = GameGpuState.MatMetallic;
+        }
+        GameGpuFrameStats.Draw(count);
+        return 1;
+    }
+
+    private static bool FlushAndPresent(int surfaceId) {
+        if (uni == null || !uni.IsReady || surfaceId <= 0) { hasSkybox = false; return false; }
+        if (frameItems.Count == 0 && !hasSkybox) { return true; }
+        if (!frameVpValid) {
+            for (int i = 0; i < 16; i = i + 1) { frameVp[i] = (i % 5 == 0) ? 1.0f : 0.0f; }
+            frameVpValid = true;
+        }
+        frameLighting.ViewProjColMajor = frameVp;
+        frameLighting.FlipYForVulkanViewProj = false;
+        if (GameGpuState.FloatBuf != (nint)0) {
+            Span<float> ld = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffLightDir, 3);
+            Span<float> lc = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffLightColor, 3);
+            Span<float> amb = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffAmbient, 3);
+            Span<float> cp = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffCamPos, 3);
+            if (GameGpuState.LightCount > 0) {
+                frameLighting.LightDirX = ld[0];
+                frameLighting.LightDirY = ld[1];
+                frameLighting.LightDirZ = ld[2];
+                frameLighting.LightR = lc[0];
+                frameLighting.LightG = lc[1];
+                frameLighting.LightB = lc[2];
+            } else {
+                frameLighting.LightDirX = 0.0f;
+                frameLighting.LightDirY = 1.0f;
+                frameLighting.LightDirZ = 0.0f;
+                frameLighting.LightR = 0.0f;
+                frameLighting.LightG = 0.0f;
+                frameLighting.LightB = 0.0f;
+            }
+            float ambAvg = (amb[0] + amb[1] + amb[2]) / 3.0f;
+            if (GameGpuState.HemiOn != 0) {
+                Span<float> hs = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffHemiSky, 3);
+                Span<float> hg = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffHemiGround, 3);
+                ambAvg = ambAvg + ((hs[0] + hs[1] + hs[2]) + (hg[0] + hg[1] + hg[2])) / 12.0f;
+            }
+            frameLighting.Ambient = ambAvg;
+            if (GameGpuState.CamValid != 0) {
+                frameLighting.CamPosX = cp[0];
+                frameLighting.CamPosY = cp[1];
+                frameLighting.CamPosZ = cp[2];
+            }
+        }
+        frameLighting.Exposure = frameExposure;
+        uni.FrustumCullingEnabled = false;
+
+        float cr = hasSkybox ? skyClearR : 0.0f;
+        float cg = hasSkybox ? skyClearG : 0.0f;
+        float cb = hasSkybox ? skyClearB : 0.0f;
+        float ca = hasSkybox ? 1.0f : 0.0f;
+        bool ok = uni.RenderFrame(frameItems, frameLighting, cr, cg, cb, false, ca);
+        for (int i = 0; i < transientMeshes.Count; i = i + 1) { uni.DestroyMesh(transientMeshes[i]); }
+        transientMeshes.Clear();
+        frameItems.Clear();
+        hasSkybox = false;
+        if (!ok) { return false; }
+
+        int bk = 0;
+        nint nd = (nint)0;
+        nint nt = (nint)0;
+        int tw = 0;
+        int th = 0;
+        uint rs = 0u;
+        bool fy = false;
+        if (uni.TryExportGpuTexture(out bk, out nd, out nt, out tw, out th, out rs, out fy)
+            && GuiRuntime.BlitExternalGpuTexture(surfaceId, bk, nd, nt, tw, th, rs, fy, 0, 0, uniW, uniH)) { return true; }
+        nint bmp = uni.ReadbackNativeBitmapPtr();
+        if (bmp != (nint)0) { GuiRuntime.BlitPixels(surfaceId, bmp, 0, 0, uniW, uniH, 0, 0, 0, 0); return true; }
+        return false;
+    }
+}
+#endif

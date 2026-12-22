@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GameGpuResources.Textures.zan: Texture/mip resolution, 3D mesh/instance buffers, and diagnostics.
 
 using System;
@@ -233,9 +234,7 @@ internal static partial class GameGpuResources {
     public static int MaxAnisotropy = 8;
     private static Dictionary<uint, ulong> prepared3D;
 
-    public static void Prepare3DTexture(uint tex, BitmapView view) {
-        Prepare3DTextureInternal(tex, view, false);
-    }
+    public static void Prepare3DTexture(uint tex, BitmapView view) { Prepare3DTextureInternal(tex, view, false); }
 
     static void Prepare3DTextureInternal(uint tex, BitmapView view, bool use565) {
         if (Texture3DQuality <= 0 || view.Pixels == 0 || view.Width <= 0 || view.Height <= 0) { return; }
@@ -260,9 +259,7 @@ internal static partial class GameGpuResources {
         int level = 1;
         if (use565) {
             gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)RGB565, nw, nh, 0, RGB, UNSIGNED_SHORT_5_6_5, PackRgb565(cur, nw, nh, nw));
-        } else {
-            gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)GlBridge.RGBA8, nw, nh, 0, fmt, GlBridge.UNSIGNED_BYTE, cur);
-        }
+        } else { gl.TexImage2D(GlBridge.TEXTURE_2D, level, (int)GlBridge.RGBA8, nw, nh, 0, fmt, GlBridge.UNSIGNED_BYTE, cur); }
         w = nw; h = nh;
         bool useB = true;
         while (w > 1 || h > 1) {
@@ -287,9 +284,7 @@ internal static partial class GameGpuResources {
                 gl.TexParameteri(GlBridge.TEXTURE_2D, TEXTURE_MAX_ANISOTROPY, MaxAnisotropy);
                 anisoSupport = gl.GetError() == 0u ? 1 : -1;
                 while (gl.GetError() != 0u) { }
-            } else {
-                gl.TexParameteri(GlBridge.TEXTURE_2D, TEXTURE_MAX_ANISOTROPY, MaxAnisotropy);
-            }
+            } else { gl.TexParameteri(GlBridge.TEXTURE_2D, TEXTURE_MAX_ANISOTROPY, MaxAnisotropy); }
         }
     }
     private const uint REPEAT = 0x2901u;
@@ -353,9 +348,7 @@ internal static partial class GameGpuResources {
         EnsureResInit();
         if (id <= 0) { return null; }
         GpuMesh m = null;
-        if (meshMap.TryGetValue(id, out m) && m != null && m.Epoch == epoch) {
-            return m;
-        }
+        if (meshMap.TryGetValue(id, out m) && m != null && m.Epoch == epoch) { return m; }
         return null;
     }
 
@@ -364,9 +357,7 @@ internal static partial class GameGpuResources {
         bool skinned = (flags & 2) != 0;
         bool colored = !skinned && (flags & 1) != 0;
         int vertexFloats = skinned ? 16 : (colored ? 12 : 8);
-        if (verts == 0 || indices == 0 || count <= 0 || count > VertexCap || indexCount <= 0) {
-            return 0;
-        }
+        if (verts == 0 || indices == 0 || count <= 0 || count > VertexCap || indexCount <= 0) { return 0; }
         if (meshes.Count >= MeshMaxCap) { return 0; }
         Span<ushort> idxSpan = new Span<ushort>(indices, indexCount);
         for (int i = 0; i < indexCount; i = i + 1) {
@@ -424,20 +415,13 @@ internal static partial class GameGpuResources {
                         DiagMeshCount = DiagMeshCount + 1L;
                         DiagMeshBytes = DiagMeshBytes + (long)count * (long)vertexFloats * 4L + (long)indexCount * 2L;
                         result = m.Id;
-                    } else {
-                        DropMesh(m);
-                    }
-                } else {
-                    DropMesh(m);
-                }
+                    } else { DropMesh(m); }
+                } else { DropMesh(m); }
                 gl.BindVertexArray(0u);
                 GameGpuState.CurVao = 0u;
             }
         }
-        if (ownsGpu) {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (ownsGpu) { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
         return result;
     }
 
@@ -450,17 +434,12 @@ internal static partial class GameGpuResources {
         bool ownsGpu = false;
         if (GameGpuState.FrameSurface == surfaceId) {
             frame = GameGpuState.FrameGpu;
-        } else if (GlBridge.GpuBegin(surfaceId, out frame)) {
-            ownsGpu = true;
-        }
+        } else if (GlBridge.GpuBegin(surfaceId, out frame)) { ownsGpu = true; }
         if (ownsGpu) { PrepareFast(frame); }
         DropMesh(m);
         meshMap.Remove(id);
         meshes.Remove(m);
-        if (ownsGpu) {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (ownsGpu) { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
     }
 
     public const int InstanceRingMinCap = 1024;
@@ -479,9 +458,7 @@ internal static partial class GameGpuResources {
         return cap > maxCap ? maxCap : cap;
     }
 
-    public static bool EnsureInstanceVbo(GlApi gl) {
-        return EnsureInstanceVbo(gl, InstanceRingMinCap);
-    }
+    public static bool EnsureInstanceVbo(GlApi gl) { return EnsureInstanceVbo(gl, InstanceRingMinCap); }
 
     public static bool EnsureInstanceVbo(GlApi gl, int minCount) {
         uint vbo = instanceRingVbos[instanceRingSlot];
@@ -513,9 +490,7 @@ internal static partial class GameGpuResources {
     // 桌面 GL 按实际活跃实例规模自适应起步（1024 -> 65536），消除小场景每帧孤立 5 MiB VBO 的驱动内存抖动。
     public static void AdvanceInstanceRing(GlApi gl) {
         if (InstanceRingCursor <= 0) { return; }
-        if (GlBridge.IsGlesVersion(gl)) {
-            instanceRingSlot = (instanceRingSlot + 1) & (InstanceRingSlots - 1);
-        }
+        if (GlBridge.IsGlesVersion(gl)) { instanceRingSlot = (instanceRingSlot + 1) & (InstanceRingSlots - 1); }
         InstanceRingCursor = 0;
         InstanceVbo = instanceRingVbos[instanceRingSlot];
         instanceSlotNeedsOrphan = InstanceVbo != 0u;
@@ -563,15 +538,9 @@ internal static partial class GameGpuResources {
                 }
             }
         }
-        if (candidate >= 0) {
-            snapshotLast = candidate;
-            return instanceSnapshots[candidate];
-        }
+        if (candidate >= 0) { snapshotLast = candidate; return instanceSnapshots[candidate]; }
         // 大量一次性来源只暂停接纳新快照，已有区间仍可复用。
-        if (skipNew > 0) {
-            skipNew = skipNew - 1;
-            return null;
-        }
+        if (skipNew > 0) { skipNew = skipNew - 1; return null; }
         newSources = newSources + 1;
         if (newSources > SnapshotSlots) {
             newSources = SnapshotSlots - 1;
@@ -635,9 +604,7 @@ internal static partial class GameGpuResources {
                 AdvanceInstanceRing(gl);
                 instanceRingCaps[instanceRingSlot] = grown;
                 instanceSlotNeedsOrphan = InstanceVbo != 0u;
-            } else {
-                AdvanceInstanceRing(gl);
-            }
+            } else { AdvanceInstanceRing(gl); }
         }
         if (!EnsureInstanceVbo(gl, count)) { return -1; }
         gl.BindBuffer(GlBridge.ARRAY_BUFFER, InstanceVbo);
@@ -675,10 +642,7 @@ internal static partial class GameGpuResources {
                 entry.Count = 0;
                 entry.Misses = SnapshotSlots - 1;
                 entry.Skip = 16;
-            } else {
-                entry.Misses = entry.Misses + 1;
-                entry.Store(instances, count, offsetBytes);
-            }
+            } else { entry.Misses = entry.Misses + 1; entry.Store(instances, count, offsetBytes); }
         }
         return offsetBytes;
     }
@@ -692,16 +656,10 @@ internal static partial class GameGpuResources {
         int stride = GameGpuState.InstanceFloats * 4;
         for (int i = 0; i < 4; i = i + 1) {
             uint loc = (uint)(LocIMvp + i);
-            if (!mesh.InstReady) {
-                gl.EnableVertexAttribArray(loc);
-                gl.VertexAttribDivisor(loc, 1u);
-            }
+            if (!mesh.InstReady) { gl.EnableVertexAttribArray(loc); gl.VertexAttribDivisor(loc, 1u); }
             gl.VertexAttribPointer(loc, 4, GlBridge.FLOAT, 0, stride, offsetBytes + (nint)(i * 16));
         }
-        if (!mesh.InstReady) {
-            gl.EnableVertexAttribArray((uint)LocITint);
-            gl.VertexAttribDivisor((uint)LocITint, 1u);
-        }
+        if (!mesh.InstReady) { gl.EnableVertexAttribArray((uint)LocITint); gl.VertexAttribDivisor((uint)LocITint, 1u); }
         gl.VertexAttribPointer((uint)LocITint, 4, GlBridge.FLOAT, 0, stride, offsetBytes + 64);
         gl.BindBuffer(GlBridge.ARRAY_BUFFER, 0u);
         mesh.InstReady = true;
@@ -716,9 +674,7 @@ internal static partial class GameGpuResources {
             ? scaledDepth
             : SurfaceDepth(surfaceId);
         GlApi gl = GameGpuState.Gl;
-        if (depth.Renderbuffer != 0u && (depth.Width != frame.Width || depth.Height != frame.Height)) {
-            DropDepth(depth);
-        }
+        if (depth.Renderbuffer != 0u && (depth.Width != frame.Width || depth.Height != frame.Height)) { DropDepth(depth); }
         if (depth.Renderbuffer == 0u) {
             depth.Renderbuffer = GlBridge.GenOne(gl.GenRenderbuffers);
             if (depth.Renderbuffer == 0u) { return false; }
@@ -742,9 +698,7 @@ internal static partial class GameGpuResources {
         return true;
     }
 
-    public static bool ShadowFboReady(GlApi gl, int mapSize) {
-        return ShadowFboReadySize(gl, mapSize, mapSize, mapSize);
-    }
+    public static bool ShadowFboReady(GlApi gl, int mapSize) { return ShadowFboReadySize(gl, mapSize, mapSize, mapSize); }
 
     public static bool ShadowFboReadySize(GlApi gl, int texW, int texH, int cellSize) {
         if (GameGpuState.ShadowFbo != 0u && GameGpuState.ShadowWidth == texW && GameGpuState.ShadowHeight == texH) { return true; }
@@ -774,9 +728,7 @@ internal static partial class GameGpuResources {
         return true;
     }
 
-    public static bool PostTargetReady(GpuFrameInfo frame) {
-        return PostTargetReadySize(frame.Width, frame.Height);
-    }
+    public static bool PostTargetReady(GpuFrameInfo frame) { return PostTargetReadySize(frame.Width, frame.Height); }
 
     public static bool PostTargetReadySize(int w, int h) {
         GlApi gl = GameGpuState.Gl;
@@ -881,9 +833,7 @@ internal class InstanceSnapshot {
         this.Offset = offset;
     }
 
-    public bool Matches(nint src, int count) {
-        return NativeMemory.Compare(src, (nint)this.bytes, count * Stride) == 0;
-    }
+    public bool Matches(nint src, int count) { return NativeMemory.Compare(src, (nint)this.bytes, count * Stride) == 0; }
 
     // 内容有差异时，返回实际更新字节，-1 走环形缓冲追加。
     public int Update(GlApi gl, uint vbo, nint src, int count) {
@@ -916,3 +866,5 @@ internal class InstanceSnapshot {
         return size;
     }
 }
+
+#endif

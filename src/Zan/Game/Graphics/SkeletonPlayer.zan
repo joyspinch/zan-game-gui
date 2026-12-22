@@ -19,9 +19,7 @@ public class SkeletonPlayer {
         this.isPlaying = false;
     }
 
-    public static SkeletonPlayer Create(SkeletonPose pose) {
-        return new SkeletonPlayer(pose);
-    }
+    public static SkeletonPlayer Create(SkeletonPose pose) { return new SkeletonPlayer(pose); }
 
     public void Play(SkeletonClip clip) {
         this.currentClip = clip;
@@ -29,9 +27,7 @@ public class SkeletonPlayer {
         this.isPlaying = true;
     }
 
-    public void Stop() {
-        this.isPlaying = false;
-    }
+    public void Stop() { this.isPlaying = false; }
 
     public void Update(double dt) {
         if (!isPlaying || currentClip == null || pose == null) { return; }

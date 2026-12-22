@@ -40,10 +40,7 @@ public class GridSlotGroup {
 
     // 获取指定行列的格子屏幕像素矩形 [x, y, w, h]。
     public bool GetSlotRect(int col, int row, out int x, out int y, out int w, out int h) {
-        if (col < 0 || col >= cols || row < 0 || row >= rows) {
-            x = 0; y = 0; w = 0; h = 0;
-            return false;
-        }
+        if (col < 0 || col >= cols || row < 0 || row >= rows) { x = 0; y = 0; w = 0; h = 0; return false; }
         x = startX + col * (slotW + gapX);
         y = startY + row * (slotH + gapY);
         w = slotW;
@@ -53,10 +50,7 @@ public class GridSlotGroup {
 
     // 根据一维平坦索引获取格子矩形 (index = row * cols + col)。
     public bool GetSlotRectByIndex(int index, out int x, out int y, out int w, out int h) {
-        if (index < 0 || index >= TotalSlots) {
-            x = 0; y = 0; w = 0; h = 0;
-            return false;
-        }
+        if (index < 0 || index >= TotalSlots) { x = 0; y = 0; w = 0; h = 0; return false; }
         int r = index / cols;
         int c = index % cols;
         return GetSlotRect(c, r, out x, out y, out w, out h);
@@ -85,9 +79,7 @@ public class GridSlotGroup {
         // 检查是否落入两格之间的 gap 间隙空隙
         int inSlotX = relX - c * stepX;
         int inSlotY = relY - r * stepY;
-        if (inSlotX >= slotW || inSlotY >= slotH) {
-            return false;
-        }
+        if (inSlotX >= slotW || inSlotY >= slotH) { return false; }
 
         outCol = c;
         outRow = r;
@@ -105,12 +97,8 @@ public class GridSlotGroup {
             GetSlotRectByIndex(i, out sx, out sy, out sw, out sh);
 
             int curFill = (i == highlightIndex && highlightColor != 0) ? highlightColor : fillColor;
-            if (curFill != 0) {
-                c.FillRect(sx, sy, sw, sh, curFill);
-            }
-            if (borderColor != 0) {
-                c.DrawRect(sx, sy, sw, sh, borderColor, 1);
-            }
+            if (curFill != 0) { c.FillRect(sx, sy, sw, sh, curFill); }
+            if (borderColor != 0) { c.DrawRect(sx, sy, sw, sh, borderColor, 1); }
         }
     }
 }

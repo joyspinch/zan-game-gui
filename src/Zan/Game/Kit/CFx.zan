@@ -112,9 +112,7 @@ public class CFx {
                      CDraw.Argb(255, f2r, f2g, f2b));
         if (kind == 0) {
             CFx.Ring(c, x, y, w, h, rad, 1, 226, 186, 128, 90);
-        } else {
-            CFx.Ring(c, x, y, w, h, rad, 1, 96, 58, 20, 200);
-        }
+        } else { CFx.Ring(c, x, y, w, h, rad, 1, 96, 58, 20, 200); }
         // 顶部一道弧面高光（裁剪在按钮上沿内），给鎏金面一点釉光。
         int gh = h * 2 / 5;
         if (gh > 0) {

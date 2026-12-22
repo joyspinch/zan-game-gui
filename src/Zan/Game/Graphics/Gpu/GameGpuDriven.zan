@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GameGpuDriven.zan: OpenGL 4.3 / ES 3.1 GPU-Driven 10 万+ 实例管线底层驱动。
 // 负责 Compute Shader 视锥 + Hi-Z 深度金字塔遮挡剔除、SSBO 驻留上传、间接命令缓冲与 DrawElementsIndirect 调度。
 
@@ -22,14 +23,10 @@ internal static class GameGpuDriven {
     private static int uHiZMipCount = -1;
     private static nint cmdScratch;
 
-    public static bool IsSupported() {
-        return GuiGlBindings.HasComputeIndirect;
-    }
+    public static bool IsSupported() { return GuiGlBindings.HasComputeIndirect; }
 
     public static void Reset(bool deleteGl) {
-        if (deleteGl && cullProg != 0U) {
-            GuiGlBindings.DeleteProgram(cullProg);
-        }
+        if (deleteGl && cullProg != 0U) { GuiGlBindings.DeleteProgram(cullProg); }
         cullProg = 0U;
         uTotalCount = -1; uMaxVisible = -1; uPlanes = -1; uVp = -1;
         uHiZEnabled = -1; uHiZTex = -1; uHiZSize = -1; uHiZMipCount = -1;
@@ -141,9 +138,7 @@ internal static class GameGpuDriven {
                                      ref uint allSsbo, ref uint visibleVbo, ref uint indirectBuf,
                                      ref int gpuCap, ref ulong gpuEpoch) {
         GameGpuState.EnsureInit();
-        if (surfaceId <= 0 || records96 == (nint)0 || count <= 0) {
-            return false;
-        }
+        if (surfaceId <= 0 || records96 == (nint)0 || count <= 0) { return false; }
         bool inFrame = GameGpuState.FrameSurface == surfaceId;
         GpuFrameInfo frame;
         if (inFrame) {
@@ -153,9 +148,7 @@ internal static class GameGpuDriven {
         }
         bool ok = false;
         if (GameGpuResources.PrepareFast(frame) && IsSupported()) {
-            if (gpuEpoch != 0UL && gpuEpoch != frame.Epoch) {
-                allSsbo = 0U; visibleVbo = 0U; indirectBuf = 0U; gpuCap = 0;
-            }
+            if (gpuEpoch != 0UL && gpuEpoch != frame.Epoch) { allSsbo = 0U; visibleVbo = 0U; indirectBuf = 0U; gpuCap = 0; }
             if (allSsbo == 0U) { allSsbo = GuiGlBindings.GenBuffer(); }
             if (visibleVbo == 0U) { visibleVbo = GuiGlBindings.GenBuffer(); }
             if (indirectBuf == 0U) { indirectBuf = GuiGlBindings.GenBuffer(); }
@@ -184,10 +177,7 @@ internal static class GameGpuDriven {
                 ok = true;
             }
         }
-        if (!inFrame) {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (!inFrame) { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
         return ok;
     }
 
@@ -208,10 +198,7 @@ internal static class GameGpuDriven {
             GuiGlBindings.BindBuffer(GuiGlBindings.GlShaderStorageBuffer, 0U);
             ok = true;
         }
-        if (!inFrame) {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (!inFrame) { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
         return ok;
     }
 
@@ -221,9 +208,7 @@ internal static class GameGpuDriven {
         GameGpuState.EnsureInit();
         if (surfaceId <= 0 || meshId <= 0 || totalCount <= 0
             || vpColMajor == (nint)0 || planes24 == (nint)0
-            || allSsbo == 0U || visibleVbo == 0U || indirectBuf == 0U || !IsSupported()) {
-            return false;
-        }
+            || allSsbo == 0U || visibleVbo == 0U || indirectBuf == 0U || !IsSupported()) { return false; }
         bool inFrame = GameGpuState.FrameSurface == surfaceId;
         bool ownFrame = false;
         if (!inFrame) {
@@ -291,9 +276,7 @@ internal static class GameGpuDriven {
 
         // 3. 单次间接绘制（复用完整 PBR / CSM / 64 点光 / No-VFX 精简主着色器）
         int ok = GameGpuRenderer.Draw3DIndirectLit(surfaceId, meshId, texture, vpColMajor, visibleVbo, indirectBuf);
-        if (ownFrame) {
-            GameGpuRenderer.EndFrame3D();
-        }
+        if (ownFrame) { GameGpuRenderer.EndFrame3D(); }
         return ok == 1;
     }
 
@@ -304,13 +287,9 @@ internal static class GameGpuDriven {
         GameGpuState.EnsureInit();
         if (surfaceId < 0 || surfaceId != GameGpuState.ShadowSurface || meshId <= 0 || totalCount <= 0
             || lightVpColMajor == (nint)0 || lightPlanes24 == (nint)0
-            || allSsbo == 0U || visibleVbo == 0U || indirectBuf == 0U || !IsSupported()) {
-            return false;
-        }
+            || allSsbo == 0U || visibleVbo == 0U || indirectBuf == 0U || !IsSupported()) { return false; }
         GpuFrameInfo frame = GameGpuState.ShadowFrame;
-        if (!GameGpuResources.PrepareFast(frame) || frame.Epoch != gpuEpoch || !EnsureCullProgram()) {
-            return false;
-        }
+        if (!GameGpuResources.PrepareFast(frame) || frame.Epoch != gpuEpoch || !EnsureCullProgram()) { return false; }
         GpuMesh mesh = GameGpuResources.FindMesh(meshId, frame.Epoch);
         if (mesh == null || mesh.IndexCount <= 0) { return false; }
 
@@ -350,9 +329,7 @@ internal static class GameGpuDriven {
     // 诊断用回读（仅测试或统计面板主动查询时调用，热路径绝不回读）
     public static int ReadVisibleCount(int surfaceId, uint indirectBuf, ulong gpuEpoch) {
         GameGpuState.EnsureInit();
-        if (indirectBuf == 0U || !IsSupported() || surfaceId <= 0) {
-            return -1;
-        }
+        if (indirectBuf == 0U || !IsSupported() || surfaceId <= 0) { return -1; }
         bool inFrame = GameGpuState.FrameSurface == surfaceId;
         GpuFrameInfo frame;
         if (inFrame) {
@@ -368,37 +345,26 @@ internal static class GameGpuDriven {
             GuiGlBindings.BindBuffer(GuiGlBindings.GlDrawIndirectBuffer, 0U);
             visible = (int)NativeMemory.At<uint>(cmdScratch, 0L);
         }
-        if (!inFrame) {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (!inFrame) { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
         return visible;
     }
 
     public static void DestroyBuffers(int surfaceId, ref uint allSsbo, ref uint visibleVbo, ref uint indirectBuf,
                                       ref int gpuCap, ref ulong gpuEpoch) {
-        if (allSsbo == 0U && visibleVbo == 0U && indirectBuf == 0U) {
-            gpuCap = 0; gpuEpoch = 0UL;
-            return;
-        }
+        if (allSsbo == 0U && visibleVbo == 0U && indirectBuf == 0U) { gpuCap = 0; gpuEpoch = 0UL; return; }
         bool inFrame = surfaceId >= 0 && GameGpuState.FrameSurface == surfaceId;
         bool acquired = false;
         GpuFrameInfo frame = new GpuFrameInfo();
         if (inFrame) {
             frame = GameGpuState.FrameGpu;
             acquired = true;
-        } else if (surfaceId > 0) {
-            acquired = GlBridge.GpuBegin(surfaceId, out frame);
-        }
+        } else if (surfaceId > 0) { acquired = GlBridge.GpuBegin(surfaceId, out frame); }
         if (acquired && frame.Epoch == gpuEpoch) {
             if (allSsbo != 0U) { GuiGlBindings.DeleteBuffer(allSsbo); }
             if (visibleVbo != 0U) { GuiGlBindings.DeleteBuffer(visibleVbo); }
             if (indirectBuf != 0U) { GuiGlBindings.DeleteBuffer(indirectBuf); }
         }
-        if (acquired && !inFrame) {
-            GlBridge.GpuEndResources(surfaceId);
-            GameGpuState.InvalidateGlCache();
-        }
+        if (acquired && !inFrame) { GlBridge.GpuEndResources(surfaceId); GameGpuState.InvalidateGlCache(); }
         allSsbo = 0U;
         visibleVbo = 0U;
         indirectBuf = 0U;
@@ -406,3 +372,33 @@ internal static class GameGpuDriven {
         gpuEpoch = 0UL;
     }
 }
+
+#else
+using System;
+
+namespace Zan.Game.Graphics.Gpu;
+
+internal static class GameGpuDriven {
+    public const int RecordStrideBytes = 96;
+    public const int VisibleStrideBytes = 80;
+    public const int IndirectCmdBytes = 20;
+
+    public static bool IsSupported() { return false; }
+    public static void Reset(bool deleteGl) { }
+    public static bool UploadRecords(int surfaceId, nint records96, int count,
+                                     ref uint allSsbo, ref uint visibleVbo, ref uint indirectBuf,
+                                     ref int gpuCap, ref ulong gpuEpoch) { return false; }
+    public static bool UpdateSubRange(int surfaceId, uint allSsbo, ulong gpuEpoch, nint offsetBytes, nint sizeBytes, nint dataPtr) { return false; }
+    public static bool CullAndDraw(int surfaceId, int meshId, string texture, nint vpColMajor, nint planes24,
+                                   uint allSsbo, uint visibleVbo, uint indirectBuf, int totalCount, int gpuCap,
+                                   ulong gpuEpoch, bool useHiZ) { return false; }
+    public static bool CullAndDrawShadow(int surfaceId, int meshId, nint lightVpColMajor, nint lightPlanes24,
+                                         uint allSsbo, uint visibleVbo, uint indirectBuf, int totalCount, int gpuCap,
+                                         ulong gpuEpoch) { return false; }
+    public static int ReadVisibleCount(int surfaceId, uint indirectBuf, ulong gpuEpoch) { return 0; }
+    public static void DestroyBuffers(int surfaceId, ref uint allSsbo, ref uint visibleVbo, ref uint indirectBuf,
+                                      ref int gpuCap, ref ulong gpuEpoch) {
+        allSsbo = 0u; visibleVbo = 0u; indirectBuf = 0u; gpuCap = 0; gpuEpoch = 0UL;
+    }
+}
+#endif

@@ -43,10 +43,7 @@ public class PropAsset {
         this.CachedSpheresCount = -1;
     }
 
-    public void InvalidateBoundsCache() {
-        this.CachedSpheresCount = -1;
-        this.MaxWorldRadius = 0.0f;
-    }
+    public void InvalidateBoundsCache() { this.CachedSpheresCount = -1; this.MaxWorldRadius = 0.0f; }
 
     private void EnsureWorldSpheres() {
         int cnt = this.Instances.Count;

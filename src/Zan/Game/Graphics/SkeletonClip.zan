@@ -18,9 +18,7 @@ public class SkeletonClip {
     }
 
     public void AddTrack(BoneTrack track) {
-        if (track != null) {
-            tracks.Add(track);
-        }
+        if (track != null) { tracks.Add(track); }
     }
 
     public void Sample(double time, SkeletonPose pose) {

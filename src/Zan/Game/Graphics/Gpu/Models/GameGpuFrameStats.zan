@@ -44,23 +44,21 @@ public static class GameGpuFrameStats {
     public static int FinishGpu(int surfaceId) {
         GameGpuState.EnsureInit();
         if (surfaceId <= 0) { return 0; }
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
         GpuFrameInfo frame;
         if (!GlBridge.GpuBegin(surfaceId, out frame)) { return 0; }
         int ok = 0;
         if (GameGpuResources.PrepareFast(frame)) {
             GlApi gl = GameGpuState.Gl;
-            if (gl != null && gl.Finish != null) {
-                gl.Finish();
-                ok = 1;
-            }
+            if (gl != null && gl.Finish != null) { gl.Finish(); ok = 1; }
         }
         GameGpuState.InvalidateGlCache();
         GlBridge.GpuEndResources(surfaceId);
         return ok;
+#else
+        return 1;
+#endif
     }
 
-    internal static void Draw(int instances) {
-        Draws = Draws + 1;
-        Instances = Instances + instances;
-    }
+    internal static void Draw(int instances) { Draws = Draws + 1; Instances = Instances + instances; }
 }

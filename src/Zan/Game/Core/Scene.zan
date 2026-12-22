@@ -42,9 +42,7 @@ public class Scene {
         this.clock = new GameClock(0.0);  // 走 GameClock 统一默认/环境变量调控逻辑帧
     }
 
-    public static Scene Create(string name, int viewW, int viewH, int maxCap) {
-        return new Scene(name, viewW, viewH, maxCap);
-    }
+    public static Scene Create(string name, int viewW, int viewH, int maxCap) { return new Scene(name, viewW, viewH, maxCap); }
 
     public string Name { get { return name; } }
     public Camera2D Camera { get { return camera; } }
@@ -65,9 +63,7 @@ public class Scene {
             // 动态扩容：爆炸/刷波次一帧内登记的实体数没有上界，
             // 写死 256 会把第 257 个起静默丢弃，表现为"怪没刷出来"且无警告
             Entity[] grown = new Entity[pendingAdd.Length * 2];
-            for (int i = 0; i < pendingAddCount; i = i + 1) {
-                grown[i] = pendingAdd[i];
-            }
+            for (int i = 0; i < pendingAddCount; i = i + 1) { grown[i] = pendingAdd[i]; }
             pendingAdd = grown;
         }
         pendingAdd[pendingAddCount] = e;
@@ -111,24 +107,17 @@ public class Scene {
             Entity e = entities[i];
             if (e != null && e.IsAlive) {
                 e.SnapshotHistory();
-                if (e.IsActive) {
-                    e.OnFixedUpdate(this, fixedDt);
-                }
+                if (e.IsActive) { e.OnFixedUpdate(this, fixedDt); }
                 // 注册进空间哈希桶，支持 O(1) 近邻索敌与碰撞检索
                 spatialGrid.Insert(e.Id, e.X, e.Y, e.Radius);
 
                 entities[aliveCount] = e;
                 aliveCount = aliveCount + 1;
-            } else if (e != null) {
-                e.OnDestroy(this);
-                entityById.Remove(e.Id);
-            }
+            } else if (e != null) { e.OnDestroy(this); entityById.Remove(e.Id); }
         }
 
         // 清理空闲尾部槽位
-        for (int i = aliveCount; i < entityCount; i = i + 1) {
-            entities[i] = null;
-        }
+        for (int i = aliveCount; i < entityCount; i = i + 1) { entities[i] = null; }
         entityCount = aliveCount;
         // 相机与世界使用同一固定步：零步刷新不衰减震屏，追帧逐步推进。
         camera.Update(fixedDt);

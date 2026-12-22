@@ -1,3 +1,4 @@
+#if ((!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GUI_WITH_GL || ZAN_GUI_GL_ONLY || (WINDOWS && ZAN_GUI_NO_D3D12)) && !ZAN_GUI_CPU_ONLY && !ZAN_GUI_METAL_ONLY && !(WINDOWS && ZAN_GUI_D3D12_ONLY)
 using System;
 using Zan.Gui;
 using Zan.Gui.Graphics;
@@ -189,3 +190,25 @@ public sealed class SurfaceRenderer3D {
         Output.Destroy(); Output=null; fbo=0U; uploaded=null;
     }
 }
+
+#else
+using Zan.Gui;
+using Zan.Game.Render3D.Streaming;
+
+namespace Zan.Game.Gui.Graphics.Streaming;
+
+public sealed class SurfaceRenderer3D {
+    public const int PairCount = 27;
+    public string Error = "";
+    public Canvas Output;
+
+    public bool Open(int w, int h, string material, string post) { this.Error = "GL unavailable"; return false; }
+
+    public bool Render(SurfaceBatch3D rest, SurfaceBatch3D dynamicMesh, float[] transforms, float[] args,
+                       int[] distant, int[] foreground, int top, int bottom) { return false; }
+
+    public void Close() {
+        if (this.Output != null) { this.Output.Destroy(); this.Output = null; }
+    }
+}
+#endif

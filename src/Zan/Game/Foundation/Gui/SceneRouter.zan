@@ -31,9 +31,7 @@ public class SceneRouter : IGuiHostLoop {
     int generation;
 
     // 创建路由器并持有宿主（约 60fps 固定步长）。
-    public static SceneRouter Create(string title, int w, int h) {
-        return new SceneRouter(new GuiHost(title, w, h, 0));
-    }
+    public static SceneRouter Create(string title, int w, int h) { return new SceneRouter(new GuiHost(title, w, h, 0)); }
 
     // 指定固定步长毫秒的版本（0 取 16ms）。
     public static SceneRouter CreateFixed(string title, int w, int h, int stepMs) {
@@ -68,10 +66,7 @@ public class SceneRouter : IGuiHostLoop {
     public bool Go(string name) {
         if (name == null || name.Length == 0) { return false; }
         HtmlScene s = null;
-        if (!this.scenes.TryGetValue(name, out s)) {
-            Console.WriteLine("SCENE ?" + name + " (not registered)");
-            return false;
-        }
+        if (!this.scenes.TryGetValue(name, out s)) { Console.WriteLine("SCENE ?" + name + " (not registered)"); return false; }
         this.pendingName = name;
         return true;
     }
@@ -81,10 +76,7 @@ public class SceneRouter : IGuiHostLoop {
 
     // 阻塞运行主循环，initial 是首个场景名。窗口关闭或
     // Exit() 后返回。
-    public bool Run(string initial) {
-        this.pendingName = initial;
-        return this.host.Run(this);
-    }
+    public bool Run(string initial) { this.pendingName = initial; return this.host.Run(this); }
 
     // 当前场景实例（Start 前为 null）。
     public HtmlScene Current() { return this.current; }
@@ -154,9 +146,7 @@ public class SceneRouter : IGuiHostLoop {
             host.SetContentRoot(null);
             if (previous != null) { previous.OnExit(); }
             this.OnStop(host);
-        } finally {
-            this.stopping = false;
-        }
+        } finally { this.stopping = false; }
     }
 
     // 应用挂起的切换：OnExit(旧) → 装载 HTML → OnEnter(新)。每帧
@@ -191,9 +181,7 @@ public class SceneRouter : IGuiHostLoop {
             next.OnEnter(root);
             // OnEnter may stop or queue another scene. Never overwrite its tree afterward.
             Console.WriteLine("SCENE -> " + name);
-        } finally {
-            this.applying = false;
-        }
+        } finally { this.applying = false; }
     }
 
     // 装载一个场景的 HTML：Assets.Find 定位（开发期磁盘布局），
@@ -203,10 +191,7 @@ public class SceneRouter : IGuiHostLoop {
     private const long MaxHtmlBytes = 16777216L;
 
     public Control LoadSceneHtml(string file, HtmlScene scene) {
-        if (!this.installTried) {
-            this.installTried = true;
-            Html.Install();
-        }
+        if (!this.installTried) { this.installTried = true; Html.Install(); }
         string path = Assets.Find(file);
         string target = File.Exists(path) ? path : file;
         string html = "";
@@ -214,19 +199,12 @@ public class SceneRouter : IGuiHostLoop {
             if (target != null && target != "" && (File.zan_embed_has(target) != 0 || (File.GetSize64(target) >= 0L && File.GetSize64(target) <= SceneRouter.MaxHtmlBytes))) {
                 html = File.ReadAllText(target);
             }
-        } catch (Exception) {
-            html = "";
-        }
-        if (html == null || html.Length == 0) {
-            Console.WriteLine("SCENE HTML FAILED " + file);
-            return null;
-        }
+        } catch (Exception) { html = ""; }
+        if (html == null || html.Length == 0) { Console.WriteLine("SCENE HTML FAILED " + file); return null; }
         HtmlHandlers handlers = new HtmlHandlers();
         scene.OnWire(handlers);
         Control root = Html.Load(this.host.App(), html, handlers, this.baseDir);
-        if (root == null) {
-            Console.WriteLine("SCENE HTML FAILED " + file + " (loader)");
-        }
+        if (root == null) { Console.WriteLine("SCENE HTML FAILED " + file + " (loader)"); }
         return root;
     }
 

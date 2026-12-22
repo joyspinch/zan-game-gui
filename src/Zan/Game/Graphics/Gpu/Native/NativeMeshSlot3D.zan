@@ -1,0 +1,26 @@
+#if (((MACOS || IOS) && ARM64) || WINDOWS) && !ZAN_GAME_WITH_GL && !ZAN_GUI_WITH_GL
+using System;
+
+namespace Zan.Game.Graphics.Gpu;
+
+internal sealed class NativeMeshSlot3D : IDisposable {
+    public int Id;
+    public long UniHandle;
+    public int VertexCount;
+    public int IndexCount;
+    public bool Colored;
+    public bool Skinned;
+    public nint Verts48;
+    public nint IndicesU32;
+    public nint SkinSrc64;
+    public nint SkinWork48;
+
+    public void Dispose() {
+        if (this.Verts48 != (nint)0) { NativeMemory.Free(this.Verts48); this.Verts48 = (nint)0; }
+        if (this.IndicesU32 != (nint)0) { NativeMemory.Free(this.IndicesU32); this.IndicesU32 = (nint)0; }
+        if (this.SkinSrc64 != (nint)0) { NativeMemory.Free(this.SkinSrc64); this.SkinSrc64 = (nint)0; }
+        if (this.SkinWork48 != (nint)0) { NativeMemory.Free(this.SkinWork48); this.SkinWork48 = (nint)0; }
+        this.UniHandle = 0L;
+    }
+}
+#endif

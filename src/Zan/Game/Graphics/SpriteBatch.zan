@@ -37,14 +37,10 @@ public class SpriteBatch {
     }
 
     // 清空批（不释放缓冲），开始装新一层。
-    public void Begin() {
-        this.count = 0;
-    }
+    public void Begin() { this.count = 0; }
 
     // 本批已装填的精灵数。
-    public int Count() {
-        return this.count;
-    }
+    public int Count() { return this.count; }
 
     // 装一个精灵。缓冲满时静默丢弃（容量在 Create 时定）。
     // 采用 128 位 SIMD 流水线直接写入 NativeMemory 缓冲，消除逐浮点数标量存储与 Span 包装开销。
@@ -63,17 +59,12 @@ public class SpriteBatch {
 
     // 整层一次提交到画布。handle 来自 Canvas.SpriteHandle。
     public void Draw(Canvas c, int handle) {
-        if (this.count > 0) {
-            c.DrawSprites(handle, this.buf, this.count);
-        }
+        if (this.count > 0) { c.DrawSprites(handle, this.buf, this.count); }
     }
 
     // 释放底层缓冲。此后本对象不可再用。
     public void Dispose() {
-        if (this.buf != 0) {
-            NativeMemory.Free(this.buf);
-            this.buf = 0;
-        }
+        if (this.buf != 0) { NativeMemory.Free(this.buf); this.buf = 0; }
         this.capSprites = 0;
         this.count = 0;
     }

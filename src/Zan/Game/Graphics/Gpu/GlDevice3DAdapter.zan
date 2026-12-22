@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 // GlDevice3DAdapter.zan: 将现有 OpenGL 3.3 / GLES 3.0 / WebGL2 3D 渲染器适配至统一 Render3D.Rhi.IGpuDevice3D 契约。
 
 using System;
@@ -12,10 +13,7 @@ internal sealed class GlDevice3DAdapter : IGpuDevice3D {
     private GpuCapabilities3D caps;
     private GpuBackendKind3D kind;
 
-    public GlDevice3DAdapter() {
-        this.caps = new GpuCapabilities3D();
-        this.RefreshCapabilities();
-    }
+    public GlDevice3DAdapter() { this.caps = new GpuCapabilities3D(); this.RefreshCapabilities(); }
 
     public GpuBackendKind3D BackendKind {
         get { return this.kind; }
@@ -65,13 +63,9 @@ internal sealed class GlDevice3DAdapter : IGpuDevice3D {
         this.caps.SupportsExplicitCommandLists = false;
     }
 
-    public bool BeginFrame(int surfaceId) {
-        return GameGpuRenderer.BeginFrame3D(surfaceId) == 1;
-    }
+    public bool BeginFrame(int surfaceId) { return GameGpuRenderer.BeginFrame3D(surfaceId) == 1; }
 
-    public void EndFrame(int surfaceId) {
-        GameGpuRenderer.EndFrame3D();
-    }
+    public void EndFrame(int surfaceId) { GameGpuRenderer.EndFrame3D(); }
 
     public bool BeginScaledTarget(int surfaceId, float scale, bool preserveBackdrop) {
         return preserveBackdrop
@@ -79,17 +73,13 @@ internal sealed class GlDevice3DAdapter : IGpuDevice3D {
             : GameGpuRenderer.BeginScaled3D(surfaceId, scale) == 1;
     }
 
-    public void EndScaledTarget(int surfaceId) {
-        GameGpuRenderer.EndScaled3D(surfaceId);
-    }
+    public void EndScaledTarget(int surfaceId) { GameGpuRenderer.EndScaled3D(surfaceId); }
 
     public int UploadMesh(int surfaceId, nint vertsPtr, int vertCount, nint idxPtr, int idxCount, int flags) {
         return GameGpuResources.CreateMeshEx(surfaceId, vertsPtr, vertCount, idxPtr, idxCount, flags);
     }
 
-    public void DestroyMesh(int surfaceId, int meshHandle) {
-        GameGpuResources.DeleteMesh(surfaceId, meshHandle);
-    }
+    public void DestroyMesh(int surfaceId, int meshHandle) { GameGpuResources.DeleteMesh(surfaceId, meshHandle); }
 
     public bool BeginShadowPass(int surfaceId, int mapSize, nint lightVpMat16) {
         return GameGpuRenderer.ShadowBegin(surfaceId, mapSize, lightVpMat16) == 1;
@@ -99,16 +89,14 @@ internal sealed class GlDevice3DAdapter : IGpuDevice3D {
         return GameGpuRenderer.ShadowDrawBatch(surfaceId, meshHandle, instanceBuf, instanceCount) == 1;
     }
 
-    public bool EndShadowPass(int surfaceId) {
-        return GameGpuRenderer.ShadowEnd(surfaceId) == 1;
-    }
+    public bool EndShadowPass(int surfaceId) { return GameGpuRenderer.ShadowEnd(surfaceId) == 1; }
 
     public bool DrawLitInstanced(int surfaceId, int meshHandle, string textureKey,
                                  nint vpMat16, nint instanceBuf, int instanceCount) {
         return GameGpuRenderer.Draw3DBatchLit(surfaceId, meshHandle, textureKey, vpMat16, instanceBuf, instanceCount) == 1;
     }
 
-    public void Finish(int surfaceId) {
-        GameGpuFrameStats.FinishGpu(surfaceId);
-    }
+    public void Finish(int surfaceId) { GameGpuFrameStats.FinishGpu(surfaceId); }
 }
+
+#endif

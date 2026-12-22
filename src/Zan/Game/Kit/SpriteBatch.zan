@@ -81,9 +81,7 @@ public class SpriteBatch : IDisposable {
     }
 
     // 分配可容纳 capacity 条命令的批处理上下文。
-    public static SpriteBatch Create(int capacity) {
-        return new SpriteBatch(capacity);
-    }
+    public static SpriteBatch Create(int capacity) { return new SpriteBatch(capacity); }
 
     // 当前已提交的批次类型组数（End 后有效）。
     public int DrawCalls() { return this.drawCalls; }
@@ -250,33 +248,19 @@ public class SpriteBatch : IDisposable {
 
     // 首次带画布的 End() 时按需懒分配三段持久原生缓冲（用 64 位乘法避免大 capacity 溢出）。
     private void EnsurePackBuffers(bool needRects, bool needBalls, bool needGlows) {
-        if (needRects && this.bufRects == (nint)0) {
-            this.bufRects = NativeMemory.Alloc((nint)((long)this.capacity * 5L * 4L));
-        }
-        if (needBalls && this.bufBalls == (nint)0) {
-            this.bufBalls = NativeMemory.Alloc((nint)((long)this.capacity * 4L * 4L));
-        }
-        if (needGlows && this.bufGlows == (nint)0) {
-            this.bufGlows = NativeMemory.Alloc((nint)((long)this.capacity * 5L * 4L));
-        }
+        if (needRects && this.bufRects == (nint)0) { this.bufRects = NativeMemory.Alloc((nint)((long)this.capacity * 5L * 4L)); }
+        if (needBalls && this.bufBalls == (nint)0) { this.bufBalls = NativeMemory.Alloc((nint)((long)this.capacity * 4L * 4L)); }
+        if (needGlows && this.bufGlows == (nint)0) { this.bufGlows = NativeMemory.Alloc((nint)((long)this.capacity * 5L * 4L)); }
     }
 
     // 批量绘制实心矩形。
     public void DrawRect(int x, int y, int w, int h, int color) {
         int idx = this.count;
         if (!this.inBatch || idx >= this.capacity) { return; }
-        if (w <= 0 || h <= 0) {
-            this.culledCount = this.culledCount + 1;
-            return;
-        }
+        if (w <= 0 || h <= 0) { this.culledCount = this.culledCount + 1; return; }
         int a = (color >> 24) & 255;
-        if (this.globalAlpha < 255) {
-            a = (a * this.globalAlpha) >> 8;
-        }
-        if (a <= 0) {
-            this.culledCount = this.culledCount + 1;
-            return;
-        }
+        if (this.globalAlpha < 255) { a = (a * this.globalAlpha) >> 8; }
+        if (a <= 0) { this.culledCount = this.culledCount + 1; return; }
         this.cmdType[idx] = CmdRect;
         this.cmdX[idx] = x;
         this.cmdY[idx] = y;
@@ -294,18 +278,10 @@ public class SpriteBatch : IDisposable {
     public void DrawBall(int cx, int cy, int rad, int r, int g, int b, int a) {
         int idx = this.count;
         if (!this.inBatch || idx >= this.capacity) { return; }
-        if (rad <= 0) {
-            this.culledCount = this.culledCount + 1;
-            return;
-        }
+        if (rad <= 0) { this.culledCount = this.culledCount + 1; return; }
         int ca = DetMath.Clamp(a, 0, 255);
-        if (this.globalAlpha < 255) {
-            ca = (ca * this.globalAlpha) >> 8;
-        }
-        if (ca <= 0) {
-            this.culledCount = this.culledCount + 1;
-            return;
-        }
+        if (this.globalAlpha < 255) { ca = (ca * this.globalAlpha) >> 8; }
+        if (ca <= 0) { this.culledCount = this.culledCount + 1; return; }
         this.cmdType[idx] = CmdBall;
         this.cmdX[idx] = cx;
         this.cmdY[idx] = cy;
@@ -322,18 +298,10 @@ public class SpriteBatch : IDisposable {
     public void DrawGlow(int cx, int cy, int rad, int r, int g, int b, int a) {
         int idx = this.count;
         if (!this.inBatch || idx >= this.capacity) { return; }
-        if (rad <= 0) {
-            this.culledCount = this.culledCount + 1;
-            return;
-        }
+        if (rad <= 0) { this.culledCount = this.culledCount + 1; return; }
         int ca = DetMath.Clamp(a, 0, 255);
-        if (this.globalAlpha < 255) {
-            ca = (ca * this.globalAlpha) >> 8;
-        }
-        if (ca <= 0) {
-            this.culledCount = this.culledCount + 1;
-            return;
-        }
+        if (this.globalAlpha < 255) { ca = (ca * this.globalAlpha) >> 8; }
+        if (ca <= 0) { this.culledCount = this.culledCount + 1; return; }
         this.cmdType[idx] = CmdGlow;
         this.cmdX[idx] = cx;
         this.cmdY[idx] = cy;
@@ -347,17 +315,8 @@ public class SpriteBatch : IDisposable {
     }
 
     public void Dispose() {
-        if (this.bufRects != 0) {
-            NativeMemory.Free(this.bufRects);
-            this.bufRects = 0;
-        }
-        if (this.bufBalls != 0) {
-            NativeMemory.Free(this.bufBalls);
-            this.bufBalls = 0;
-        }
-        if (this.bufGlows != 0) {
-            NativeMemory.Free(this.bufGlows);
-            this.bufGlows = 0;
-        }
+        if (this.bufRects != 0) { NativeMemory.Free(this.bufRects); this.bufRects = 0; }
+        if (this.bufBalls != 0) { NativeMemory.Free(this.bufBalls); this.bufBalls = 0; }
+        if (this.bufGlows != 0) { NativeMemory.Free(this.bufGlows); this.bufGlows = 0; }
     }
 }

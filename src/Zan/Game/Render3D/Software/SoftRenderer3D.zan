@@ -44,9 +44,7 @@ public sealed class SoftRenderer3D {
         this.scaleCtl.MaxPixels = keep;
     }
 
-    public void DisableDynamicResolution() {
-        this.scaleCtl.DisableDynamic();
-    }
+    public void DisableDynamicResolution() { this.scaleCtl.DisableDynamic(); }
     public SoftRaster3D Target { get { return this.raster; } }
 
     // 登记网格 CPU 副本，返回新的网格键。
@@ -70,10 +68,7 @@ public sealed class SoftRenderer3D {
 
     public void RemoveMesh(int key) {
         SoftMeshData d = null;
-        if (this.meshes.TryGetValue(key, out d) && d != null) {
-            d.Dispose();
-            this.meshes.Remove(key);
-        }
+        if (this.meshes.TryGetValue(key, out d) && d != null) { d.Dispose(); this.meshes.Remove(key); }
     }
 
     public int MeshCount() { return this.meshes.Count; }
@@ -136,9 +131,7 @@ public sealed class SoftRenderer3D {
                 target.AddDirectionalLight(-lt.Direction.X, -lt.Direction.Y, -lt.Direction.Z, lt.Intensity * lum, 0.0f);
             }
         }
-        if (target.LightCount == 0) {
-            target.AddDirectionalLight(0.3f, 0.8f, 0.5f, 0.8f, 0.0f);
-        }
+        if (target.LightCount == 0) { target.AddDirectionalLight(0.3f, 0.8f, 0.5f, 0.8f, 0.0f); }
         float aspect = target.Height > 0 ? (float)target.Width / (float)target.Height : 1.0f;
         plan.Camera.AspectRatio = aspect;
         plan.Camera.ViewProjectionInto(ref this.vp);
@@ -206,9 +199,6 @@ public sealed class SoftRenderer3D {
             if (this.meshes.TryGetValue(k, out d) && d != null) { d.Dispose(); }
         }
         this.meshes.Clear();
-        if (this.raster != null) {
-            this.raster.Dispose();
-            this.raster = null;
-        }
+        if (this.raster != null) { this.raster.Dispose(); this.raster = null; }
     }
 }

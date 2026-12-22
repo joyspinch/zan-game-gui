@@ -1,3 +1,4 @@
+#if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 using System;
 using Zan.Drawing.Imaging;
 using System.Text;
@@ -68,20 +69,14 @@ internal static class GlBridge {
         if (whitePixelBuf != 0) { NativeMemory.Free(whitePixelBuf); whitePixelBuf = 0; }
     }
 
-    public static int PtrSize() {
-        return sizeof(nint);
-    }
+    public static int PtrSize() { return sizeof(nint); }
 
-    public static nint LoadApiSlot(nint table, int slot) {
-        return GuiGlBindings.GetSlot(table, slot);
-    }
+    public static nint LoadApiSlot(nint table, int slot) { return GuiGlBindings.GetSlot(table, slot); }
 
     public static bool GpuBegin(int surfaceId, out GpuFrameInfo info) {
         info = new GpuFrameInfo();
         GuiGpuFrame raw;
-        if (!GuiRuntime.TryGpuBegin(surfaceId, out raw)) {
-            return false;
-        }
+        if (!GuiRuntime.TryGpuBegin(surfaceId, out raw)) { return false; }
         info.ApiPtr = raw.ApiTable;
         info.Framebuffer = raw.Framebuffer;
         info.Width = raw.Width;
@@ -98,9 +93,7 @@ internal static class GlBridge {
         return GuiRuntime.SetSurfacePremultipliedAlpha(surfaceId, on);
     }
 
-    public static void GpuEndResources(int surfaceId) {
-        GuiRuntime.GpuEnd(surfaceId, GuiGpuWrite.Unchanged);
-    }
+    public static void GpuEndResources(int surfaceId) { GuiRuntime.GpuEnd(surfaceId, GuiGpuWrite.Unchanged); }
 
     public static void GpuEnd(int surfaceId) { GpuEnd(surfaceId, false); }
 
@@ -109,13 +102,9 @@ internal static class GlBridge {
         GuiRuntime.GpuEnd(surfaceId, preservesOpacity ? GuiGpuWrite.PreserveOpacity : GuiGpuWrite.Unknown);
     }
 
-    public static void GpuEndOpaque(int surfaceId) {
-        GuiRuntime.GpuEndOpaque(surfaceId);
-    }
+    public static void GpuEndOpaque(int surfaceId) { GuiRuntime.GpuEndOpaque(surfaceId); }
 
-    public static uint GpuProgram(string vs, string fs) {
-        return GuiRuntime.GpuProgram(vs, fs);
-    }
+    public static uint GpuProgram(string vs, string fs) { return GuiRuntime.GpuProgram(vs, fs); }
 
     public static uint GpuTexture(nint bitmapPtr) {
         if (bitmapPtr == 0) { return 0u; }
@@ -140,13 +129,9 @@ internal static class GlBridge {
         return whiteBitmapBuf;
     }
 
-    public static bool RegisterCleanup(Action<int> callback) {
-        return GuiRuntime.GpuRegisterCleanup(callback);
-    }
+    public static bool RegisterCleanup(Action<int> callback) { return GuiRuntime.GpuRegisterCleanup(callback); }
 
-    public static nint SurfaceBitmap(int surfaceId) {
-        return GuiRuntime.SurfaceBitmap(surfaceId);
-    }
+    public static nint SurfaceBitmap(int surfaceId) { return GuiRuntime.SurfaceBitmap(surfaceId); }
 
     public static void BlitPixelsBatch(int surfaceId, nint bitmap, nint quads, int count) {
         GuiRuntime.BlitPixelsBatch(surfaceId, bitmap, quads, count);
@@ -187,30 +172,22 @@ internal static class GlBridge {
 
     public static int UniformLoc(GlApi gl, uint prog, string name) {
         if (prog == 0u || name == null) { return -1; }
-        if (cstrScratch == 0) {
-            cstrScratch = NativeMemory.Alloc(128);
-        }
+        if (cstrScratch == 0) { cstrScratch = NativeMemory.Alloc(128); }
         int len = name.Length;
         if (len > 126) { len = 126; }
         Span<byte> buf = new Span<byte>(cstrScratch, 128);
-        for (int i = 0; i < len; i = i + 1) {
-            buf[i] = (byte)name[i];
-        }
+        for (int i = 0; i < len; i = i + 1) { buf[i] = (byte)name[i]; }
         buf[len] = 0;
         return gl.GetUniformLocation(prog, cstrScratch);
     }
 
     public static int AttribLoc(GlApi gl, uint prog, string name) {
         if (prog == 0u || name == null) { return -1; }
-        if (cstrScratch == 0) {
-            cstrScratch = NativeMemory.Alloc(128);
-        }
+        if (cstrScratch == 0) { cstrScratch = NativeMemory.Alloc(128); }
         int len = name.Length;
         if (len > 126) { len = 126; }
         Span<byte> buf = new Span<byte>(cstrScratch, 128);
-        for (int i = 0; i < len; i = i + 1) {
-            buf[i] = (byte)name[i];
-        }
+        for (int i = 0; i < len; i = i + 1) { buf[i] = (byte)name[i]; }
         buf[len] = 0;
         return gl.GetAttribLocation(prog, cstrScratch);
     }
@@ -253,3 +230,5 @@ internal static class GlBridge {
 #endif
     }
 }
+
+#endif
