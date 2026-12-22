@@ -8,7 +8,7 @@ using Zan.Render3D.Rhi;
 
 namespace Zan.Game.Graphics.Gpu;
 
-public sealed class GlDevice3DAdapter : IGpuDevice3D {
+internal sealed class GlDevice3DAdapter : IGpuDevice3D {
     private GpuCapabilities3D caps;
     private GpuBackendKind3D kind;
 
