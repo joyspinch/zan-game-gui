@@ -250,6 +250,10 @@ internal static partial class GameGpuResources {
         if (rgb565Buf != 0) { NativeMemory.Free(rgb565Buf); rgb565Buf = 0; rgb565Cap = 0; }
     }
 
+    public static void TrimTransientScratch() {
+        FreeMipScratch();
+    }
+
     public static void ForgetGpu() {
         ForgetGpu(true);
     }
@@ -312,7 +316,10 @@ internal static partial class GameGpuResources {
         GameGpuState.ShadowWidth = 0;
         GameGpuState.ShadowHeight = 0;
         GameGpuState.DepthPrePassActive = false;
-        for (int i = 0; i < InstanceRingSlots; i = i + 1) { instanceRingVbos[i] = 0u; }
+        for (int i = 0; i < InstanceRingSlots; i = i + 1) {
+            instanceRingVbos[i] = 0u;
+            instanceRingCaps[i] = 0;
+        }
         instanceSnapshots = null;
         snapshotNext = 0;
         snapshotLast = 0;
@@ -359,6 +366,10 @@ internal static partial class GameGpuResources {
         }
         ForgetGpu(true);
         FreeMipScratch();
+        if (frameLightUboCpuBuf != 0) {
+            NativeMemory.Free(frameLightUboCpuBuf);
+            frameLightUboCpuBuf = 0;
+        }
         GameGpuRenderer.FreeSkyScratch();
         GlBridge.FreeScratch();
     }

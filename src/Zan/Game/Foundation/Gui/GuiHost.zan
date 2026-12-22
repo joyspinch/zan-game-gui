@@ -39,17 +39,44 @@ public partial class GuiHost {
     public List<GameViewport> viewports;
     Control contentRoot;
     private int frameMinIntervalMs;
+    private int unfocusedFrameIntervalMs = 66;
     private int frameMaxFps;
+    private static int automationEnvCached = -1;
     // App 建好、窗口尚未 Show 时回调一次（见 OnAppCreated）。
     Action<App> appCreated;
 
     public void SetFrameIntervalMs(int ms) { this.frameMinIntervalMs = ms > 0 ? ms : 0; }
     public int FrameIntervalMs() { return this.frameMinIntervalMs; }
+    public void SetUnfocusedFrameIntervalMs(int ms) { this.unfocusedFrameIntervalMs = ms >= 0 ? ms : 0; }
+    public int UnfocusedFrameIntervalMs() { return this.unfocusedFrameIntervalMs; }
     public void SetMaxFps(int fps) {
         this.frameMaxFps = fps > 0 ? fps : 0;
         if (this.app != null) { this.app.SetMaxFps((double)this.frameMaxFps); }
     }
     public int MaxFps() { return this.frameMaxFps; }
+
+    private static bool IsAutomationEnv() {
+        int c = GuiHost.automationEnvCached;
+        if (c >= 0) { return c != 0; }
+        string s1 = Environment.GetEnvironmentVariable("ZAN_UI_SCRIPT");
+        string s2 = Environment.GetEnvironmentVariable("ZAN_UI_DUMP");
+        string s3 = Environment.GetEnvironmentVariable("ZAN_HEADLESS");
+        bool active = (s1 != null && s1.Length > 0)
+            || (s2 != null && s2.Length > 0)
+            || (s3 != null && s3.Length > 0);
+        GuiHost.automationEnvCached = active ? 1 : 0;
+        return active;
+    }
+
+    private int EffectiveFrameIntervalMs() {
+        int iv = this.frameMinIntervalMs;
+        if (this.unfocusedFrameIntervalMs > iv && !BackendWindow.frozenTick
+            && this.app != null && this.app.window != null
+            && !this.app.window.IsFocused() && !GuiHost.IsAutomationEnv()) {
+            return this.unfocusedFrameIntervalMs;
+        }
+        return iv;
+    }
 
     // 在窗口首次显示前拿到 App：UiDriver 自动化（ZAN_UI_SCRIPT /
     // ZAN_UI_DUMP）在窗口显示时启动会话，loop.Start 已晚于显示，只能在
@@ -208,7 +235,7 @@ public partial class GuiHost {
                 // 拖动窗口时系统接管消息循环。沿用 App 的缩放绘制入口，只消费快照，不重入模拟。
                 if (this.app.frameBody == null) {
                     this.app.SetFrameBody(() => {
-                        if (!layer && continuous) { this.app.RequestCappedAnimationFrame(this.frameMinIntervalMs); }
+                        if (!layer && continuous) { this.app.RequestCappedAnimationFrame(this.EffectiveFrameIntervalMs()); }
                         this.DrawStage(null, renderer, producer);
                     });
                     installed = true;
@@ -301,7 +328,7 @@ public partial class GuiHost {
                 if (!GuiRuntime.NotifyFrameLayer(this.app.canvas.SurfaceId())) { this.app.RequestRedraw(); }
             }
             if (!this.app.needsRedraw) {
-                if (!layer && continuous) { this.app.RequestCappedAnimationFrame(this.frameMinIntervalMs); }
+                if (!layer && continuous) { this.app.RequestCappedAnimationFrame(this.EffectiveFrameIntervalMs()); }
                 continue;
             }
 
@@ -313,7 +340,7 @@ public partial class GuiHost {
             if (this.app.DeferQueuedFrame()) { continue; }
             this.app.BeginFrameAt(frameStartUs);
             // 与工具窗口共用 App 的帧调度。先预约，让显示回调与本帧的布局、绘制和交换重叠。
-            if (!layer && continuous) { this.app.RequestCappedAnimationFrame(this.frameMinIntervalMs); }
+            if (!layer && continuous) { this.app.RequestCappedAnimationFrame(this.EffectiveFrameIntervalMs()); }
             // Optional participants own their geometry; SetContentRoot stays layout-neutral.
             if (!this.app.PrepareStandardHostFrame()) { continue; }
             if (this.DrawStage(loop, renderer, producer)) { this.app.PresentFrame(); }
@@ -388,7 +415,10 @@ public partial class GuiHost {
     public void DispatchKeyEvent(IGuiHostEvents loop) {
         if (!this.app.EventIsMine()) { return; }
         int kind = this.app.window.EventKind();
-        if (kind == 9) { this.ReleaseInput(); }
+        if (kind == 9) {
+            this.ReleaseInput();
+            Zan.Game.Graphics.Gpu.GameGpuResources.TrimTransientScratch();
+        }
         if (kind == 4 || kind == 5) {
             int keycode = this.app.window.EventKeyCode();
             if (kind == 4) {

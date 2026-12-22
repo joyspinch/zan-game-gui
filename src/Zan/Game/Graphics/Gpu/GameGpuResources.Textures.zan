@@ -463,6 +463,7 @@ internal static partial class GameGpuResources {
         }
     }
 
+    public const int InstanceRingMinCap = 1024;
     public const int InstanceRingCapDesktop = 65536;
     public const int InstanceRingCapGles = 16384;
     public static int InstanceRingCursor;
@@ -471,15 +472,31 @@ internal static partial class GameGpuResources {
         return GlBridge.IsGlesVersion(gl) ? InstanceRingCapGles : InstanceRingCapDesktop;
     }
 
+    private static int ChooseInstanceCap(GlApi gl, int minCount) {
+        int maxCap = ActiveInstanceCap(gl);
+        int cap = InstanceRingMinCap;
+        while (cap < minCount && cap < maxCap) { cap = cap * 2; }
+        return cap > maxCap ? maxCap : cap;
+    }
+
     public static bool EnsureInstanceVbo(GlApi gl) {
+        return EnsureInstanceVbo(gl, InstanceRingMinCap);
+    }
+
+    public static bool EnsureInstanceVbo(GlApi gl, int minCount) {
         uint vbo = instanceRingVbos[instanceRingSlot];
         if (vbo != 0u) {
+            if (instanceRingCaps[instanceRingSlot] < minCount) {
+                instanceRingCaps[instanceRingSlot] = ChooseInstanceCap(gl, minCount);
+                InstanceRingCursor = 0;
+                instanceSlotNeedsOrphan = true;
+            }
             InstanceVbo = vbo;
             return true;
         }
         vbo = GlBridge.GenOne(gl.GenBuffers);
         if (vbo == 0u) { return false; }
-        int cap = ActiveInstanceCap(gl);
+        int cap = ChooseInstanceCap(gl, minCount);
         nint ringBytes = (nint)((long)cap * (long)(GameGpuState.InstanceFloats * 4));
         gl.BindBuffer(GlBridge.ARRAY_BUFFER, vbo);
         gl.BufferData(GlBridge.ARRAY_BUFFER, ringBytes, 0, GlBridge.STREAM_DRAW);
@@ -493,7 +510,7 @@ internal static partial class GameGpuResources {
     }
 
     // GLES 轮换四个槽，避免移动驱动复用同一 VBO 时的隐式同步。
-    // 桌面 GL 直接孤立当前存储，避免首次切换动态场景时连续分配三个 5 MiB VBO。
+    // 桌面 GL 按实际活跃实例规模自适应起步（1024 -> 65536），消除小场景每帧孤立 5 MiB VBO 的驱动内存抖动。
     public static void AdvanceInstanceRing(GlApi gl) {
         if (InstanceRingCursor <= 0) { return; }
         if (GlBridge.IsGlesVersion(gl)) {
@@ -609,12 +626,23 @@ internal static partial class GameGpuResources {
                 }
             }
         }
-        // 两档槽容量均至少容纳一次 InstanceCap 提交。
-        if (InstanceRingCursor + count > instanceRingCaps[instanceRingSlot]) { AdvanceInstanceRing(gl); }
-        if (!EnsureInstanceVbo(gl)) { return -1; }
+        int curCap = instanceRingCaps[instanceRingSlot];
+        if (curCap > 0 && InstanceRingCursor > 0 && InstanceRingCursor + count > curCap) {
+            int maxCap = ActiveInstanceCap(gl);
+            int needed = InstanceRingCursor + count;
+            if (curCap < maxCap && needed <= maxCap) {
+                int grown = ChooseInstanceCap(gl, needed);
+                AdvanceInstanceRing(gl);
+                instanceRingCaps[instanceRingSlot] = grown;
+                instanceSlotNeedsOrphan = InstanceVbo != 0u;
+            } else {
+                AdvanceInstanceRing(gl);
+            }
+        }
+        if (!EnsureInstanceVbo(gl, count)) { return -1; }
         gl.BindBuffer(GlBridge.ARRAY_BUFFER, InstanceVbo);
         if (instanceSlotNeedsOrphan) {
-            nint ringBytes = (nint)(instanceRingCaps[instanceRingSlot] * stride);
+            nint ringBytes = (nint)((long)instanceRingCaps[instanceRingSlot] * (long)stride);
             DiagInstCapBytes = DiagInstCapBytes + (long)ringBytes;
             gl.BufferData(GlBridge.ARRAY_BUFFER, ringBytes, 0, GlBridge.STREAM_DRAW);
             instanceSlotNeedsOrphan = false;
