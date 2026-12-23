@@ -1,5 +1,6 @@
 #if (!(((MACOS || IOS) && ARM64) || WINDOWS)) || ZAN_GAME_WITH_GL || ZAN_GUI_WITH_GL
 using System;
+using Zan.Game.Graphics.Gpu.Native;
 
 namespace Zan.Game.Graphics.Gpu;
 
@@ -1803,6 +1804,7 @@ internal static class GameGpuRenderer {
 
 #else
 using System;
+using Zan.Game.Graphics.Gpu.Native;
 
 namespace Zan.Game.Graphics.Gpu;
 

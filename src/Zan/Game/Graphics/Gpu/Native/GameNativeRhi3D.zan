@@ -5,8 +5,9 @@ using Zan.Drawing.Imaging;
 using Zan.Game.Graphics;
 using Zan.Gui.Graphics;
 using Zan.Render3D.Rhi.Universal;
+using Zan.Game.Graphics.Gpu;
 
-namespace Zan.Game.Graphics.Gpu;
+namespace Zan.Game.Graphics.Gpu.Native;
 
 // Apple Silicon (Metal) 与 Windows (Direct3D 12) 单轨原生 3D 渲染桥：
 // 直接复用 GuiRuntime 原生设备句柄与 UniversalRenderer3D，经 BlitExternalGpuTexture 零拷贝合成回 2D 表面，

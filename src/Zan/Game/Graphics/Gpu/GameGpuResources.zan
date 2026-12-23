@@ -3,6 +3,7 @@ using System;
 using Zan.Game.Graphics;
 using System.Collections.Generic;
 using Zan.Gui.Graphics.Gl;
+using Zan.Game.Graphics.Gpu.Native;
 
 namespace Zan.Game.Graphics.Gpu;
 
@@ -1089,6 +1090,7 @@ internal static partial class GameGpuResources {
 
 #else
 using System;
+using Zan.Game.Graphics.Gpu.Native;
 
 namespace Zan.Game.Graphics.Gpu;
 
