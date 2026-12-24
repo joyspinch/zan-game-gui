@@ -136,4 +136,46 @@ public class CKitSlice {
         // 中间：整块拉伸。
         CDraw.BlitImageSrcKey(c, key, x + dc, y + dc, dw, dh, sx + b, sy + b, midW, midH);
     }
+
+    // 非等方横纵双切角九宫格（适用于宽扁雕花牌钮、横幅匾额等横纵边框厚度不同的素材）。
+    public static void NineSliceKeyHV(Canvas c, string key, int x, int y, int w, int h,
+                                      int borderX, int borderY,
+                                      int targetScaleX, int targetScaleY) {
+        if (c == null || key == null || key == "" || w <= 0 || h <= 0) { return; }
+        int iw = Canvas.ImageWidth(key);
+        int ih = Canvas.ImageHeight(key);
+        if (iw <= 0 || ih <= 0) { return; }
+        int bx = borderX > iw / 2 ? iw / 2 : borderX;
+        int by = borderY > ih / 2 ? ih / 2 : borderY;
+        if (bx < 1 || by < 1) { CDraw.BlitImageSrcKey(c, key, x, y, w, h, 0, 0, 0, 0); return; }
+        int dcx = CKitSlice.TargetCorner(bx, targetScaleX);
+        int dcy = CKitSlice.TargetCorner(by, targetScaleY);
+        if (w < dcx * 2 || h < dcy * 2) { CDraw.BlitImageSrcKey(c, key, x, y, w, h, 0, 0, 0, 0); return; }
+        int midW = iw - bx * 2;
+        int midH = ih - by * 2;
+        int dw = w - dcx * 2;
+        int dh = h - dcy * 2;
+        if (midW < 1 || midH < 1 || dw < 1 || dh < 1) {
+            CDraw.BlitImageSrcKey(c, key, x, y, w, h, 0, 0, 0, 0);
+            return;
+        }
+        CDraw.BlitImageSrcKey(c, key, x, y, dcx, dcy, 0, 0, bx, by);
+        CDraw.BlitImageSrcKey(c, key, x + w - dcx, y, dcx, dcy, iw - bx, 0, bx, by);
+        CDraw.BlitImageSrcKey(c, key, x, y + h - dcy, dcx, dcy, 0, ih - by, bx, by);
+        CDraw.BlitImageSrcKey(c, key, x + w - dcx, y + h - dcy, dcx, dcy, iw - bx, ih - by, bx, by);
+        CDraw.BlitImageSrcKey(c, key, x + dcx, y, dw, dcy, bx, 0, midW, by);
+        CDraw.BlitImageSrcKey(c, key, x + dcx, y + h - dcy, dw, dcy, bx, ih - by, midW, by);
+        CDraw.BlitImageSrcKey(c, key, x, y + dcy, dcx, dh, 0, by, bx, midH);
+        CDraw.BlitImageSrcKey(c, key, x + w - dcx, y + dcy, dcx, dh, iw - bx, by, bx, midH);
+        CDraw.BlitImageSrcKey(c, key, x + dcx, y + dcy, dw, dh, bx, by, midW, midH);
+    }
+
+    public static void NineSliceHV(Canvas c, string path, int x, int y, int w, int h,
+                                   int borderX, int borderY,
+                                   int targetScaleX, int targetScaleY) {
+        if (c == null || path == null || path == "") { return; }
+        string key = CDraw.TryBlitSource(c, path);
+        if (key == null) { return; }
+        CKitSlice.NineSliceKeyHV(c, key, x, y, w, h, borderX, borderY, targetScaleX, targetScaleY);
+    }
 }

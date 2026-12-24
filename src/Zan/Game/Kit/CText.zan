@@ -221,4 +221,19 @@ public class CText {
         int w = CText.WidthPx(text, sizePx);
         CText.DrawOutlinedPx(c, text, centerX - w / 2, y, sizePx, color, outline);
     }
+
+    // 多行/单行矩形盒排版（自动折行、垂直光学居中、可选水平居中并裁剪在盒内）。
+    public static void DrawBoxPx(Canvas c, string text, int x, int y, int w, int h,
+                                 int sizePx, int color, int maxLines, bool centered) {
+        if (c == null || text == null || text.Length == 0 || w <= 0 || h <= 0 || sizePx <= 0 || maxLines <= 0) { return; }
+        c.DrawTextBox(CDraw.MapX(x + CDraw.originX), CDraw.MapY(y + CDraw.originY),
+                      CDraw.MapW(w), CDraw.MapW(h), text, color, CDraw.MapW(sizePx), maxLines, centered);
+    }
+
+    public static void DrawBoxShadowPx(Canvas c, string text, int x, int y, int w, int h,
+                                       int sizePx, int color, int shadow, int maxLines, bool centered) {
+        if (c == null || text == null || text.Length == 0 || w <= 0 || h <= 0 || sizePx <= 0 || maxLines <= 0) { return; }
+        CText.DrawBoxPx(c, text, x + 1, y + 1, w, h, sizePx, shadow, maxLines, centered);
+        CText.DrawBoxPx(c, text, x, y, w, h, sizePx, color, maxLines, centered);
+    }
 }

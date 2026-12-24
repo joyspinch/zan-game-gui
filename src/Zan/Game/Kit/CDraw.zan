@@ -332,6 +332,19 @@ public class CDraw {
         c.FillDiamond(MapX(cx + originX), MapY(cy + originY), MapW(rad), color);
     }
 
+    // 逻辑舞台矩形裁剪（成对调用 PushClip / PopClip，自动经 CDraw 视口映射落到设备像素）。
+    public static void PushClip(Canvas c, int x, int y, int w, int h) {
+        if (c == null) { return; }
+        int dw = w <= 0 ? 0 : MapW(w);
+        int dh = h <= 0 ? 0 : MapW(h);
+        c.PushClipRect(MapX(x + originX), MapY(y + originY), dw, dh);
+    }
+
+    public static void PopClip(Canvas c) {
+        if (c == null) { return; }
+        c.PopClipRect();
+    }
+
     public static bool PointIn(int px, int py, int x, int y, int w, int h) {
         return px >= x && px < x + w && py >= y && py < y + h;
     }
