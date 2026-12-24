@@ -148,8 +148,10 @@ internal static class GameGpuDriven {
             if (allSsbo != 0U && visibleVbo != 0U && indirectBuf != 0U) {
                 int needCap = count;
                 if (needCap > gpuCap) {
-                    int newCap = gpuCap > 0 ? gpuCap : 1024;
-                    while (newCap < needCap) { newCap = newCap * 2; }
+                    long newCapL = gpuCap > 0 ? (long)gpuCap : 1024L;
+                    while (newCapL < (long)needCap) { newCapL = newCapL * 2L; }
+                    if (newCapL > 2147483647L) { newCapL = (long)needCap; }
+                    int newCap = (int)newCapL;
                     GuiGlBindings.BindBuffer(GuiGlBindings.GlShaderStorageBuffer, allSsbo);
                     GuiGlBindings.BufferData(GuiGlBindings.GlShaderStorageBuffer,
                         (nint)((long)newCap * (long)RecordStrideBytes), (nint)0, GuiGlBindings.GlDynamicDraw);
