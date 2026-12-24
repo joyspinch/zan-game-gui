@@ -607,6 +607,9 @@ internal static class GameNativeRhi3D {
                 frameLighting.LightR = lc[0];
                 frameLighting.LightG = lc[1];
                 frameLighting.LightB = lc[2];
+                frameLighting.ShadowsEnabled = true;
+                frameLighting.ShadowStrength = 0.70f;
+                frameLighting.ShadowHalfExtent = 32.0f;
             } else {
                 frameLighting.LightDirX = 0.0f;
                 frameLighting.LightDirY = 1.0f;
@@ -614,6 +617,7 @@ internal static class GameNativeRhi3D {
                 frameLighting.LightR = 0.0f;
                 frameLighting.LightG = 0.0f;
                 frameLighting.LightB = 0.0f;
+                frameLighting.ShadowsEnabled = false;
             }
             float ambAvg = (amb[0] + amb[1] + amb[2]) / 3.0f;
             if (GameGpuState.HemiOn != 0) {
@@ -630,6 +634,9 @@ internal static class GameNativeRhi3D {
                 frameLighting.CamPosX = cp[0];
                 frameLighting.CamPosY = cp[1];
                 frameLighting.CamPosZ = cp[2];
+                frameLighting.ShadowCenterX = cp[0];
+                frameLighting.ShadowCenterY = 0.0f;
+                frameLighting.ShadowCenterZ = cp[2];
             }
         }
         frameLighting.Exposure = frameExposure;
