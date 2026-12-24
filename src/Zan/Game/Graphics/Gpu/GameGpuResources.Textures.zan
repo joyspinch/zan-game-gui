@@ -824,9 +824,11 @@ internal class InstanceSnapshot {
     public void Store(nint src, int count, nint offset) {
         int size = count * Stride;
         if (this.bytes == null || this.bytes.Length < size) {
-            int cap = 32;
-            while (cap < count) { cap = cap * 2; }
-            this.bytes = new byte[cap * Stride];
+            long capL = 32L;
+            while (capL < (long)count) { capL = capL * 2L; }
+            long byteLen = capL * (long)Stride;
+            if (byteLen > 2147483647L) { byteLen = (long)size; }
+            this.bytes = new byte[(int)byteLen];
         }
         NativeMemory.Copy((nint)this.bytes, src, size);
         this.Count = count;
