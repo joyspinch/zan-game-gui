@@ -31,7 +31,8 @@ public class PropLibrary {
 
     // 加载（带缓存）；文件不存在或解析失败返回 null。
     public PropAsset Get(string name) {
-        if (this.assets.ContainsKey(name)) { return this.assets[name]; }
+        PropAsset cached = null;
+        if (this.assets.TryGetValue(name, out cached)) { return cached; }
         PropAsset p = null;
         string path = Path.Combine(this.Directory, name + ".glb");
         if (this.Directory != "" && File.Exists(path)) {
