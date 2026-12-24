@@ -471,6 +471,8 @@ internal static class GameNativeRhi3D {
         it.MeshHandle = mh;
         it.ModelColMajor = itemModel;
         it.TextureHandle = ResolveTexture(texture);
+        it.NormalTextureHandle = ResolveTexture(GameGpuState.NormalKey);
+        it.OrmTextureHandle = ResolveTexture(GameGpuState.OrmKey);
         float cr; float cg; float cb;
         UnpackColor(color, out cr, out cg, out cb);
         it.AlbedoR = cr;
@@ -478,6 +480,8 @@ internal static class GameNativeRhi3D {
         it.AlbedoB = cb;
         it.Roughness = GameGpuState.MatRoughness;
         it.Metallic = GameGpuState.MatMetallic;
+        it.NormalScale = GameGpuState.NormalScale;
+        it.AoStrength = GameGpuState.AoStrength;
         GameGpuFrameStats.Draw(1);
 
         if (autoFlush) { return FlushAndPresent(surfaceId) ? 1 : 0; }
@@ -510,6 +514,8 @@ internal static class GameNativeRhi3D {
         }
         bool hasInvVp = TryInvertColMajor(frameVp, invVpScratch);
         long texH = ResolveTexture(texture);
+        long normH = ResolveTexture(GameGpuState.NormalKey);
+        long ormH = ResolveTexture(GameGpuState.OrmKey);
         Span<float> inst = new Span<float>(instances, count * 20);
         for (int n = 0; n < count; n = n + 1) {
             int baseOff = n * 20;
@@ -524,11 +530,15 @@ internal static class GameNativeRhi3D {
             it.MeshHandle = mh;
             it.ModelColMajor = mdl;
             it.TextureHandle = texH;
+            it.NormalTextureHandle = normH;
+            it.OrmTextureHandle = ormH;
             it.AlbedoR = inst[baseOff + 16];
             it.AlbedoG = inst[baseOff + 17];
             it.AlbedoB = inst[baseOff + 18];
             it.Roughness = GameGpuState.MatRoughness;
             it.Metallic = GameGpuState.MatMetallic;
+            it.NormalScale = GameGpuState.NormalScale;
+            it.AoStrength = GameGpuState.AoStrength;
         }
         GameGpuFrameStats.Draw(count);
         return 1;
@@ -546,6 +556,8 @@ internal static class GameNativeRhi3D {
         for (int i = 0; i < 16; i = i + 1) { frameVp[i] = vps[i]; }
         frameVpValid = true;
         long texH = ResolveTexture(texture);
+        long normH = ResolveTexture(GameGpuState.NormalKey);
+        long ormH = ResolveTexture(GameGpuState.OrmKey);
         float emR = 0.0f; float emG = 0.0f; float emB = 0.0f;
         if (GameGpuState.FloatBuf != (nint)0) {
             Span<float> em = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffEmissive, 3);
@@ -560,11 +572,15 @@ internal static class GameNativeRhi3D {
             it.MeshHandle = mh;
             it.ModelColMajor = mdl;
             it.TextureHandle = texH;
+            it.NormalTextureHandle = normH;
+            it.OrmTextureHandle = ormH;
             it.AlbedoR = inst[baseOff + 16] + emR;
             it.AlbedoG = inst[baseOff + 17] + emG;
             it.AlbedoB = inst[baseOff + 18] + emB;
             it.Roughness = GameGpuState.MatRoughness;
             it.Metallic = GameGpuState.MatMetallic;
+            it.NormalScale = GameGpuState.NormalScale;
+            it.AoStrength = GameGpuState.AoStrength;
         }
         GameGpuFrameStats.Draw(count);
         return 1;
@@ -603,7 +619,11 @@ internal static class GameNativeRhi3D {
             if (GameGpuState.HemiOn != 0) {
                 Span<float> hs = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffHemiSky, 3);
                 Span<float> hg = new Span<float>(GameGpuState.FloatBuf + GameGpuState.OffHemiGround, 3);
-                ambAvg = ambAvg + ((hs[0] + hs[1] + hs[2]) + (hg[0] + hg[1] + hg[2])) / 12.0f;
+                frameLighting.HemiEnabled = true;
+                frameLighting.HemiSkyR = hs[0]; frameLighting.HemiSkyG = hs[1]; frameLighting.HemiSkyB = hs[2];
+                frameLighting.HemiGroundR = hg[0]; frameLighting.HemiGroundG = hg[1]; frameLighting.HemiGroundB = hg[2];
+            } else {
+                frameLighting.HemiEnabled = false;
             }
             frameLighting.Ambient = ambAvg;
             if (GameGpuState.CamValid != 0) {
