@@ -1,0 +1,8 @@
+using System;
+namespace Zan.Game.Foundation.Gui;
+
+// 时间函数动画在绘制时采样单调时钟，不创建模拟线程。画布只在回调内有效。
+// GPU 独占场景在渲染线程执行，单线程平台在窗口回调中执行。
+public interface IGuiAnimationLoop : IGuiHostEvents {
+    public void DrawAnimation(Canvas canvas, int contentTop, long elapsedUs);
+}

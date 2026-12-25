@@ -1,0 +1,8 @@
+using System;
+namespace Zan.Game.Foundation.Gui;
+
+// 独占内容区，不叠加控件或 HUD。仅 DrawScene 在渲染线程执行，其他回调仍在窗口线程。
+// 只用当前槽和借用画布，绘制范围从 contentTop 到画布底部。不能持有画布或读写宿主。
+public interface IGuiSceneLoop : IGuiHostEvents {
+    public void DrawScene(Canvas canvas, int contentTop, int slot);
+}

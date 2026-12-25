@@ -1,0 +1,7 @@
+using System;
+namespace Zan.Game.Foundation.Gui;
+
+// 持续渲染只读取已发布的完整快照。slot 在本次回调结束前有效。
+public interface IGuiFrameLoop : IGuiHostEvents {
+    public void Render(GuiHost host, Canvas c, int slot);
+}
