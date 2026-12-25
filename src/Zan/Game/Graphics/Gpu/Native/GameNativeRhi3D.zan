@@ -482,6 +482,7 @@ internal static class GameNativeRhi3D {
         it.Metallic = GameGpuState.MatMetallic;
         it.NormalScale = GameGpuState.NormalScale;
         it.AoStrength = GameGpuState.AoStrength;
+        it.AlphaCutoff = GameGpuState.AlphaCutoff;
         GameGpuFrameStats.Draw(1);
 
         if (autoFlush) { return FlushAndPresent(surfaceId) ? 1 : 0; }
@@ -539,6 +540,7 @@ internal static class GameNativeRhi3D {
             it.Metallic = GameGpuState.MatMetallic;
             it.NormalScale = GameGpuState.NormalScale;
             it.AoStrength = GameGpuState.AoStrength;
+            it.AlphaCutoff = GameGpuState.AlphaCutoff;
         }
         GameGpuFrameStats.Draw(count);
         return 1;
@@ -581,6 +583,7 @@ internal static class GameNativeRhi3D {
             it.Metallic = GameGpuState.MatMetallic;
             it.NormalScale = GameGpuState.NormalScale;
             it.AoStrength = GameGpuState.AoStrength;
+            it.AlphaCutoff = GameGpuState.AlphaCutoff;
         }
         GameGpuFrameStats.Draw(count);
         return 1;
