@@ -611,7 +611,7 @@ internal static class GameNativeRhi3D {
                 frameLighting.LightG = lc[1];
                 frameLighting.LightB = lc[2];
                 frameLighting.ShadowsEnabled = true;
-                frameLighting.ShadowStrength = 0.70f;
+                frameLighting.ShadowStrength = 0.48f;
                 frameLighting.ShadowHalfExtent = 32.0f;
             } else {
                 frameLighting.LightDirX = 0.0f;
@@ -642,7 +642,8 @@ internal static class GameNativeRhi3D {
                 frameLighting.ShadowCenterZ = cp[2];
             }
         }
-        frameLighting.Exposure = frameExposure;
+        float pbrExp = GameGpuState.PbrExposure > 0.05f ? GameGpuState.PbrExposure : 1.0f;
+        frameLighting.Exposure = frameExposure * pbrExp;
         uni.FrustumCullingEnabled = false;
 
         float cr = hasSkybox ? skyClearR : 0.0f;
