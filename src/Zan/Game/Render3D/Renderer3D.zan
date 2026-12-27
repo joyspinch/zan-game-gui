@@ -706,6 +706,32 @@ public class Renderer3D {
 
         int drawn = 0;
         RenderItem lastMat = null;
+        // Pass 1.9：无雾天空穹顶层（Layer == -1，关闭距离雾与高度雾、关闭深度写入，确保 2K/4K 全景天穹不被雾效冲淡）
+        bool drewSkyLayer = false;
+        for (int si = 0; si < n; si = si + 1) {
+            RenderItem sit = pool[ord[si]];
+            if (sit != null && sit.MeshKey > 0 && sit.Layer == -1) {
+                if (!drewSkyLayer) {
+                    drewSkyLayer = true;
+                    canvas.SetFog3D(false, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+                    canvas.SetHeightFog3D(false, 0.0f, 0.01f, 0.0f, 0.0f, 0.0f, 0.0f);
+                    canvas.SetBlend3D(false, false);
+                }
+                ApplyMaterial(canvas, sit, lastMat);
+                lastMat = sit;
+                RenderTransform.MulInto(ref this.scratch, vp, sit.Model);
+                int sTint = this.UseCpuLighting ? sit.Tint : sit.Albedo;
+                if (canvas.DrawMesh3DEx(sit.MeshKey, this.scratch, Mat4.Zero, sTint, sit.TextureKey) == 1) {
+                    drawn = drawn + 1;
+                }
+            }
+        }
+        if (drewSkyLayer) {
+            canvas.SetFog3D(this.EnableFog, this.FogRed, this.FogGreen, this.FogBlue, this.FogStart, this.FogEnd);
+            canvas.SetHeightFog3D(this.EnableHeightFog, this.HeightFogBaseY, this.HeightFogFalloff,
+                this.HeightFogMaxDensity, this.HeightFogRed, this.HeightFogGreen, this.HeightFogBlue);
+        }
+
         // Pass 2：不透明层（Layer == 0，同网格同贴图同着色状态连续静态段自动合批真光照实例化）
         canvas.SetBlend3D(false, true);
         int oi = 0;

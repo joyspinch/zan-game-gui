@@ -10,13 +10,14 @@ class HudInputRoot : InputRootAdapter {
 
     public HudInputRoot(HudLayer hud) : base("game_hud_input") { this.hud = hud; }
 
-    protected override Control HitTestCore(int x, int y, int pointerType, List<Control> excludedSubtrees) {
-        Control hit = this.hud != null ? this.hud.HitTest(x, y, pointerType, excludedSubtrees) : null;
+    protected override Control? HitTestCore(int x, int y, int pointerType, List<Control>? excludedSubtrees) {
+        Control? hit = this.hud != null ? this.hud.HitTest(x, y, pointerType, excludedSubtrees) : null;
         if (hit != null) { return hit; }
-        return this.content != null ? this.content.HitTest(x, y, pointerType, excludedSubtrees) : null;
+        Control? c = this.content;
+        return c != null ? c.HitTest(x, y, pointerType, excludedSubtrees) : null;
     }
 
-    public override bool ContainsHostedControl(Control control) {
+    public override bool ContainsHostedControl(Control? control) {
         if (control == null) { return false; }
         if (base.ContainsHostedControl(control)) { return true; }
         if (hud != null) {
@@ -28,13 +29,14 @@ class HudInputRoot : InputRootAdapter {
         return false;
     }
 
-    public override bool ContainsInputControl(Control control) {
+    public override bool ContainsInputControl(Control? control) {
         if (control == this) { return true; }
         if (this.hud != null && this.hud.IsVisible() && this.hud.ContainsControl(control)) { return true; }
-        return this.content != null && this.content.ContainsInputControl(control);
+        Control? c = this.content;
+        return c != null && c.ContainsInputControl(control);
     }
 
-    public override void CollectInputFocus(App app, List<Control> controls) {
+    public override void CollectInputFocus(App? app, List<Control> controls) {
         if (hud != null && hud.IsVisible()) {
             for (int i = 0; i < hud.controls.Count; i = i + 1) {
                 Control control = hud.controls[i];
@@ -44,10 +46,11 @@ class HudInputRoot : InputRootAdapter {
         base.CollectInputFocus(app, controls);
     }
 
-    public override Control FindInputFocus(App app) {
-        Control focused = this.hud != null ? this.hud.FindInputFocus(app) : null;
+    public override Control? FindInputFocus(App app) {
+        Control? focused = this.hud != null ? this.hud.FindInputFocus(app) : null;
         if (focused != null) { return focused; }
-        return this.content != null ? this.content.FindInputFocus(app) : null;
+        Control? c = this.content;
+        return c != null ? c.FindInputFocus(app) : null;
     }
 
     void ReleaseInput(Control control) {

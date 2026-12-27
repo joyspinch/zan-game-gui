@@ -73,12 +73,12 @@ public class HudLayer {
 
     // 输入顺序与合成一致：HUD 后加者在上，其下才是宿主原来的内容树。
     // 只查询现有树，不收养/重排内容节点，也不让透明 HUD 空区吞掉世界输入。
-    Control HitTest(int x, int y, int pointerType, List<Control> excludedSubtrees) {
+    Control? HitTest(int x, int y, int pointerType, List<Control>? excludedSubtrees) {
         if (this.visible && this.controls != null) {
             for (int i = this.controls.Count - 1; i >= 0; i--) {
                 Control control = this.controls[i];
                 if (control != null && control.visible) {
-                    Control hit = control.HitTest(x, y, pointerType, excludedSubtrees);
+                    Control? hit = control.HitTest(x, y, pointerType, excludedSubtrees);
                     if (hit != null) { return hit; }
                 }
             }
@@ -136,7 +136,7 @@ public class HudLayer {
         } else if (this.inputApp != null) { this.Bind(this.inputApp); }
     }
 
-    public bool ContainsControl(Control control) {
+    public bool ContainsControl(Control? control) {
         if (control == null) { return false; }
         for (int i = 0; i < this.controls.Count; i = i + 1) {
             if (this.controls[i].ContainsInputControl(control)) { return true; }
@@ -144,10 +144,10 @@ public class HudLayer {
         return false;
     }
 
-    Control FindInputFocus(App app) {
+    Control? FindInputFocus(App app) {
         if (!this.visible) { return null; }
         for (int i = this.controls.Count - 1; i >= 0; i = i - 1) {
-            Control focused = this.controls[i].FindInputFocus(app);
+            Control? focused = this.controls[i].FindInputFocus(app);
             if (focused != null) { return focused; }
         }
         return null;

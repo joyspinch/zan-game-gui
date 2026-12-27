@@ -612,7 +612,7 @@ internal static class GameNativeRhi3D {
                 frameLighting.LightB = lc[2];
                 frameLighting.ShadowsEnabled = true;
                 frameLighting.ShadowStrength = 0.58f;
-                frameLighting.ShadowHalfExtent = 32.0f;
+                frameLighting.ShadowHalfExtent = 18.0f;
             } else {
                 frameLighting.LightDirX = 0.0f;
                 frameLighting.LightDirY = 1.0f;
