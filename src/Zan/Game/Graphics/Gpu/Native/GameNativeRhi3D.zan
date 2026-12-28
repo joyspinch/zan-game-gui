@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using Zan.Drawing.Imaging;
 using Zan.Game.Graphics;
-using Zan.Gui.Graphics;
 using Zan.Render3D.Rhi.Universal;
 using Zan.Game.Graphics.Gpu;
 
@@ -91,8 +90,8 @@ internal static class GameNativeRhi3D {
         EnsureTables();
         w = 0;
         h = 0;
-        if (surfaceId <= 0 || !GuiRuntime.TryGetSurfaceSize(surfaceId, out w, out h) || w <= 0 || h <= 0) { return false; }
-        nint sharedDev = GuiRuntime.ActiveGpuDevicePtr();
+        if (surfaceId <= 0 || !Canvas.TryGetSurfaceSize(surfaceId, out w, out h) || w <= 0 || h <= 0) { return false; }
+        nint sharedDev = (nint)0;
         if (uni != null && uni.IsReady && uniW == w && uniH == h && uniSharedDev == sharedDev) { return true; }
         if (uni != null) { uni.Dispose(); uni = null; }
         texMap.Clear();
@@ -657,18 +656,46 @@ internal static class GameNativeRhi3D {
         hasSkybox = false;
         if (!ok) { return false; }
 
-        int bk = 0;
-        nint nd = (nint)0;
-        nint nt = (nint)0;
-        int tw = 0;
-        int th = 0;
-        uint rs = 0u;
-        bool fy = false;
-        if (uni.TryExportGpuTexture(out bk, out nd, out nt, out tw, out th, out rs, out fy)
-            && GuiRuntime.BlitExternalGpuTexture(surfaceId, bk, nd, nt, tw, th, rs, fy, 0, 0, uniW, uniH)) { return true; }
         nint bmp = uni.ReadbackNativeBitmapPtr();
-        if (bmp != (nint)0) { GuiRuntime.BlitPixels(surfaceId, bmp, 0, 0, uniW, uniH, 0, 0, 0, 0); return true; }
+        if (bmp != (nint)0) { Canvas.BlitPixels(surfaceId, bmp, 0, 0, uniW, uniH); return true; }
         return false;
+    }
+
+    public static bool DumpLastFrameBmp(string path) {
+        if (path == null || path.Length == 0 || uni == null || !uni.IsReady || uniW <= 0 || uniH <= 0) { return false; }
+        nint hdr = uni.ReadbackNativeBitmapPtr();
+        if (hdr == (nint)0) { return false; }
+        nint pxPtr = NativeMemory.Read<nint>(hdr);
+        if (pxPtr == (nint)0) { return false; }
+        int w = uniW;
+        int sh = uniH;
+        int strideOut = (w * 3 + 3) & ~3;
+        int dataSize = strideOut * sh;
+        int fileSize = 54 + dataSize;
+        byte[] outBmp = new byte[fileSize];
+        outBmp[0] = (byte)66; outBmp[1] = (byte)77;
+        outBmp[2] = (byte)(fileSize & 255); outBmp[3] = (byte)((fileSize >> 8) & 255);
+        outBmp[4] = (byte)((fileSize >> 16) & 255); outBmp[5] = (byte)((fileSize >> 24) & 255);
+        outBmp[10] = (byte)54; outBmp[14] = (byte)40;
+        outBmp[18] = (byte)(w & 255); outBmp[19] = (byte)((w >> 8) & 255);
+        outBmp[20] = (byte)((w >> 16) & 255); outBmp[21] = (byte)((w >> 24) & 255);
+        outBmp[22] = (byte)(sh & 255); outBmp[23] = (byte)((sh >> 8) & 255);
+        outBmp[24] = (byte)((sh >> 16) & 255); outBmp[25] = (byte)((sh >> 24) & 255);
+        outBmp[26] = (byte)1; outBmp[28] = (byte)24;
+        outBmp[34] = (byte)(dataSize & 255); outBmp[35] = (byte)((dataSize >> 8) & 255);
+        outBmp[36] = (byte)((dataSize >> 16) & 255); outBmp[37] = (byte)((dataSize >> 24) & 255);
+        Span<uint> src = new Span<uint>(pxPtr, w * sh);
+        for (int y = 0; y < sh; y = y + 1) {
+            int srcRow = (sh - 1 - y) * w;
+            int dstRow = 54 + y * strideOut;
+            for (int x = 0; x < w; x = x + 1) {
+                uint argb = src[srcRow + x];
+                outBmp[dstRow + x * 3] = (byte)(argb & 255U);
+                outBmp[dstRow + x * 3 + 1] = (byte)((argb >> 8) & 255U);
+                outBmp[dstRow + x * 3 + 2] = (byte)((argb >> 16) & 255U);
+            }
+        }
+        try { System.IO.File.WriteAllBytes(path, outBmp); return true; } catch (Exception) { return false; }
     }
 }
 #endif

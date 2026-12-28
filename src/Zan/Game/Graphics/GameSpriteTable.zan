@@ -1,19 +1,18 @@
 using System;
 using System.Collections.Generic;
 using Zan.Drawing.Imaging.Codecs;
-using Zan.Gui.Graphics;
 
 namespace Zan.Game.Graphics;
 
-// 平台无关 2D 精灵句柄与批量贴图提交表（直通 ImageCodec 与 GuiRuntime 原生 2D 合批，零 OpenGL / 3D RHI 耦合）。
+// 平台无关 2D 精灵句柄与批量贴图提交表（直通 ImageCacheEngine 与 Canvas.BlitPixelsBatch）。
 internal static class GameSpriteTable {
     public const int SpriteCap = 4096;
-    internal static Action OnFocusLostTrim;
+    internal static Action? OnFocusLostTrim;
     internal static void TrimOnFocusLost() { if (OnFocusLostTrim != null) { OnFocusLostTrim(); } }
 
     private static bool initialized;
-    private static List<string> sprites;
-    private static Dictionary<string, int> spriteMap;
+    private static List<string>? sprites;
+    private static Dictionary<string, int>? spriteMap;
 
     private static void EnsureInit() {
         if (initialized) { return; }
@@ -39,9 +38,8 @@ internal static class GameSpriteTable {
     public static int SpriteHandle(string key) {
         EnsureInit();
         if (key == null || key.Length == 0 || key.Length >= 512) { return 0; }
-        int existing = 0;
-        if (spriteMap.TryGetValue(key, out existing)) { return existing; }
-        if (sprites.Count >= SpriteCap) { return 0; }
+        if (spriteMap != null && spriteMap.ContainsKey(key)) { return spriteMap[key]; }
+        if (sprites == null || spriteMap == null || sprites.Count >= SpriteCap) { return 0; }
         nint px; int w; int h; int stride;
         if (!ReadNativeBitmap(ImageCacheEngine.Get(key), out px, out w, out h, out stride)) { return 0; }
         sprites.Add(key);
@@ -52,14 +50,13 @@ internal static class GameSpriteTable {
 
     public static int BakeSprite(string key, int surfaceId, int x, int y, int width, int height) {
         EnsureInit();
-        if (key == null || key.Length == 0) { return 0; }
+        if (key == null || key.Length == 0 || sprites == null || spriteMap == null) { return 0; }
         string fullKey = key.StartsWith("mem:") ? key : ("mem:" + key);
         if (fullKey.Length >= 512) { return 0; }
-        int existing = 0;
-        bool hasExisting = spriteMap.TryGetValue(fullKey, out existing);
+        bool hasExisting = spriteMap.ContainsKey(fullKey);
         if (!hasExisting && sprites.Count >= SpriteCap) { return 0; }
         nint srcPx; int srcW; int srcH; int srcStride;
-        if (!ReadNativeBitmap(GuiRuntime.SurfaceBitmap(surfaceId), out srcPx, out srcW, out srcH, out srcStride)) { return 0; }
+        if (!ReadNativeBitmap(Canvas.SurfaceBitmap(surfaceId), out srcPx, out srcW, out srcH, out srcStride)) { return 0; }
         long bx = x;
         long by = y;
         long bw = width > 0 ? width : srcW;
@@ -72,7 +69,7 @@ internal static class GameSpriteTable {
         if (bw <= 0 || bh <= 0) { return 0; }
         nint slice = srcPx + (nint)((by * (long)srcStride + bx) * 4L);
         if (ImageCacheEngine.RegisterArgb(fullKey, slice, (int)bw, (int)bh, srcStride) <= 0) { return 0; }
-        if (hasExisting) { return existing; }
+        if (hasExisting) { return spriteMap[fullKey]; }
         sprites.Add(fullKey);
         int handle = sprites.Count;
         spriteMap[fullKey] = handle;
@@ -81,10 +78,10 @@ internal static class GameSpriteTable {
 
     public static void SpriteBatch(int surfaceId, int handle, nint quads, int count) {
         EnsureInit();
-        if (quads == (nint)0 || count <= 0 || handle <= 0 || handle > sprites.Count) { return; }
+        if (quads == (nint)0 || count <= 0 || sprites == null || handle <= 0 || handle > sprites.Count) { return; }
         nint bmpPtr = ImageCacheEngine.Get(sprites[handle - 1]);
         nint px; int w; int h; int stride;
         if (!ReadNativeBitmap(bmpPtr, out px, out w, out h, out stride)) { return; }
-        GuiRuntime.BlitPixelsBatch(surfaceId, bmpPtr, quads, count);
+        Canvas.BlitPixelsBatch(surfaceId, bmpPtr, quads, count);
     }
 }

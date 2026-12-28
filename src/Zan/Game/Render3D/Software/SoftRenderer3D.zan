@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Zan.Gui.Graphics;
 using Zan.Game.Render3D;
 using Zan.Render3D.Quality;
 using Zan.Render3D.Software;
@@ -106,7 +105,7 @@ public sealed class SoftRenderer3D {
         this.scaleCtl.LastScale = sw < w || sh < h ? scale : 1.0f;
         this.raster.Clear(clearArgb);
         int n = this.RenderInto(plan, this.raster);
-        GuiRuntime.BlitPixels(surfaceId, this.raster.PresentScaled(w, h), x, y, w, h, 0, 0, 0, 0);
+        Canvas.BlitPixels(surfaceId, this.raster.PresentScaled(w, h), x, y, w, h);
         return n;
     }
 

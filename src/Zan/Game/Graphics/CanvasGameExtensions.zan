@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using Zan.Gui;
-using Zan.Gui.Graphics;
 using Zan.Game.Animation;
 using Zan.Game.Graphics.Gpu;
 using Zan.Game.Render3D;
@@ -492,10 +491,7 @@ public static class CanvasGameExtensions {
     // 驱动把画布当作不透明，叠加的半透明 HUD 与文字可以合批绘制（否则每个元素一次 GPU flush）。
     public static void SetOpaque3D(this Canvas c, bool on) {
         if (c == null) { return; }
-        int id = c.SurfaceId();
-        if (GuiRuntime.IsRenderThreadActive()) {
-            GuiRuntime.EnqueueRenderJob(() => { GameGpuResources.SetOpaque(id, on); });
-        } else { GameGpuResources.SetOpaque(id, on); }
+        GameGpuResources.SetOpaque(c.SurfaceId(), on);
     }
 
     // 开启 3D 离屏缩放渲染（renderScale < 0.99 时在缩小 FBO 中光栅化 3D/屏幕光照/泛光，

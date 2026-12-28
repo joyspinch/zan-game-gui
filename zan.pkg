@@ -1,7 +1,7 @@
 name = "Zan.Game.Gui"
 namespace_root = "Zan.Game"
-version = "1.0.0"
-description = "GUI, RHI/GPU 3D renderer, Canvas HUD, Kit drawing, and Markup host bindings for Zan.Game (decoupled from deterministic Zan.Game core for S25 isolation)"
+version = "2.0.0"
+description = "GUI, RHI/GPU 3D renderer, Canvas HUD, Kit drawing, and HTML SceneRouter bindings for Zan.Game on Zan.Gui v2"
 author = "Zan Team"
 license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["Clipboard", "File", "Native", "Process"]
@@ -9,7 +9,6 @@ capabilities = ["Clipboard", "File", "Native", "Process"]
 [dependencies]
 Zan.Drawing = { version = "^1.0.0", source = "github:joyspinch/zan-drawing#main" }
 Zan.Game = { version = "^1.0.0", source = "github:joyspinch/zan-game#main" }
-Zan.Gui = { version = "^1.0.0", source = "github:joyspinch/zan-gui#main" }
-Zan.Gui.Markup = { version = "^1.0.0", source = "github:joyspinch/zan-gui-markup#main" }
+Zan.Gui = { version = "^2.0.0", source = "github:joyspinch/zan-gui#main" }
 Zan.Json = { version = "^1.0.0", source = "github:joyspinch/zan-json#main" }
 Zan.Render3D = { version = "^1.0.0", source = "github:joyspinch/zan-render3d#main" }

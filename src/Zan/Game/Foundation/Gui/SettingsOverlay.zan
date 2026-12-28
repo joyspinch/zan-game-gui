@@ -1,175 +1,166 @@
 using System;
 using System.Collections.Generic;
 using Zan.Gui;
-using Zan.Gui.Widget;
 
 namespace Zan.Game.Foundation.Gui;
 
-// 通用设置浮层：把 SettingsModel 的"一行几个档"画成一组按钮，
-// 选档写回并存盘。
-//
-// 判据（换个游戏还成立吗）：任何自管帧循环的 Canvas 游戏都要
-// "按一下键弹出设置 → 点档位改值 → 存盘"这三件事；浮层用标准库控件
-// （Panel/Flex/Label/Button）搭建，不要求项目自绘、也不进项目的美术
-// 风格——项目想换外观时按同一接口整层替换即可。
-//
-// 逻辑层在 SettingsModel（档位计算 + 校验 + 落盘），这里只做"画出来
-// 与点一下"。
-//
-// 用法（宿主侧）：
-//   GameSettings settings = new GameSettings().At(path);
-//   settings.AddOption("difficulty", "难度", "normal", opts);
-//   settings.Load();
-//   SettingsModel model = new SettingsModel(settings);
-//   SettingsOverlay ov = new SettingsOverlay(model);
-//   form.Add(ov.Root());
-//   // 每帧：ov.Tick();        轮询按钮点击 → 写回 + 落盘
-//   // 打开/关闭：ov.Toggle();
-public class SettingsOverlay {
-    SettingsModel model;
-    Panel root;
-    Panel box;
-    Flex col;
-    Label titleLabel;
-    Button closeButton;
-    List<Button> choiceButtons;
+// 通用设置浮层（Zan.Gui v2 CustomWidget 实现）：把 SettingsModel 渲染为居中卡片与可点击档位按钮。
+public class SettingsOverlay : CustomWidget {
+    SettingsModel? model;
+    List<string> buttonClasses;
     List<int> choiceRow;
     List<int> choiceIndex;
+    List<int> btnX;
+    List<int> btnY;
+    List<int> btnW;
+    List<int> btnH;
+    int closeX;
+    int closeY;
+    int closeW;
+    int closeH;
     bool open;
-    bool built;
-    public class OverlayTarget {
-        public weak SettingsOverlay Owner;
-        public OverlayTarget(SettingsOverlay owner) { this.Owner = owner; }
-    }
-
     string titleText;
     string closeText;
 
-    static void CloseClicked(OverlayTarget target) {
-        if (target != null && target.Owner != null) { target.Owner.SetOpen(false); }
-    }
-
-    static void ChoiceClicked(OverlayTarget target, int row, int index) {
-        if (target == null || target.Owner == null || target.Owner.model == null) { return; }
-        target.Owner.model.Select(row, index);
-        target.Owner.Refresh();
-    }
-
-    public SettingsOverlay(SettingsModel m) {
+    public SettingsOverlay(SettingsModel? m) {
         this.model = m;
-        this.choiceButtons = new List<Button>();
+        this.buttonClasses = new List<string>();
         this.choiceRow = new List<int>();
         this.choiceIndex = new List<int>();
+        this.btnX = new List<int>();
+        this.btnY = new List<int>();
+        this.btnW = new List<int>();
+        this.btnH = new List<int>();
         this.open = false;
-        this.built = false;
         this.titleText = "设置";
         this.closeText = "关闭";
+        this.WantsHover = true;
+        this.RebuildChoices();
     }
 
-    // 浮层标题与关闭按钮文案（项目按自己的语言改）。
+    private void RebuildChoices() {
+        this.buttonClasses.Clear();
+        this.choiceRow.Clear();
+        this.choiceIndex.Clear();
+        this.btnX.Clear();
+        this.btnY.Clear();
+        this.btnW.Clear();
+        this.btnH.Clear();
+        SettingsModel? m = this.model;
+        if (m == null) { return; }
+        for (int r = 0; r < m.Count(); r = r + 1) {
+            SettingRow row = m.RowAt(r);
+            if (row == null || row.ChoiceCount() == 0) { continue; }
+            for (int c = 0; c < row.ChoiceCount(); c = c + 1) {
+                this.choiceRow.Add(r);
+                this.choiceIndex.Add(c);
+                this.buttonClasses.Add(row.Current == c ? "primary" : "");
+                this.btnX.Add(0);
+                this.btnY.Add(0);
+                this.btnW.Add(0);
+                this.btnH.Add(0);
+            }
+        }
+    }
+
     public void SetTitle(string t) { this.titleText = t; }
     public void SetCloseText(string t) { this.closeText = t; }
-
-    // 浮层根控件：宿主挂到窗口上即可（首次调用时构建控件树）。
-    public Panel Root() { this.Build(); return this.root; }
-
+    public CustomWidget Root() { return this; }
     public bool IsOpen() { return this.open; }
-
-    // 打开/关闭。关闭时整层不可见——不可见控件不参与命中，游戏输入
-    // 照常落到画面上。
-    public void SetOpen(bool on) {
-        this.open = on;
-        if (this.built) { this.root.visible = on; }
-    }
-
+    public void SetOpen(bool on) { this.open = on; if (on) { this.Refresh(); } }
     public bool Toggle() { this.SetOpen(!this.open); return this.open; }
+    public void Tick() { if (this.open) { this.Refresh(); } }
 
-    // 保留给自管帧循环的轻量同步点；按钮动作已在路由 Click 中执行。
-    public void Tick() {
-        if (this.open && this.built) { this.Refresh(); }
-    }
-
-    // 刷新高亮：当前档的按钮点亮。**高亮必须 class 驱动**——行内样式
-    // 会被 HTML 构建器合成类规则（与 class 规则同源，比特异性只差一丁
-    // 点），写在 style 里会被后来的规则盖掉；`SetClassIn` 的 group 必须
-    // 含要清除的状态类，否则会留下脏类。
     public void Refresh() {
-        for (int i = 0; i < this.choiceButtons.Count; i = i + 1) {
-            Button b = this.choiceButtons[i];
-            if (b == null) { continue; }
-            bool on = false;
-            if (this.model != null) {
-                SettingRow row = this.model.RowAt(this.choiceRow[i]);
-                if (row != null) { on = (row.Current == this.choiceIndex[i]); }
-            }
-            b.SetClassIn("primary", on ? "primary" : "");
+        SettingsModel? m = this.model;
+        if (m == null) { return; }
+        for (int i = 0; i < this.buttonClasses.Count; i = i + 1) {
+            SettingRow row = m.RowAt(this.choiceRow[i]);
+            bool on = row != null && row.Current == this.choiceIndex[i];
+            this.buttonClasses[i] = on ? "primary" : "";
         }
     }
 
-    // 档位按钮总数（诊断与测试用）。
-    public int ButtonCount() { return this.choiceButtons.Count; }
+    public int ButtonCount() { return this.buttonClasses.Count; }
 
-    // 第 i 个档位按钮的类串（诊断与测试用：看高亮是否落在当前档）。
     public string ButtonClassAt(int i) {
-        if (i < 0 || i >= this.choiceButtons.Count) { return ""; }
-        Button b = this.choiceButtons[i];
-        if (b == null) { return ""; }
-        return b.Class;
+        if (i < 0 || i >= this.buttonClasses.Count) { return ""; }
+        return this.buttonClasses[i];
     }
 
-    private void Build() {
-        if (this.built) { return; }
-        this.built = true;
-        OverlayTarget target = new OverlayTarget(this);
-        // 根：铺满窗口的透明宿主。Panel 无参构造是"纯布局宿主"
-        // （类型选择器 stack），不画表面——浮层背景由内容盒的 card 规则给。
-        this.root = new Panel();
-        this.root.Grow();
-        // 居中：行向 flex 承担主轴居中，列向 flex 承担交叉轴居中。
-        Flex center = new Flex();
-        center.Grow();
-        center.Justify("center");
-        center.Align("center");
-        this.root.Add(center);
-        // 内容盒：带名字的 Panel（类型选择器 panel）才吃 `panel.card`
-        // 的卡片外观（圆角 + 底色 + 内边距）。
-        this.box = new Panel("settingsbox");
-        this.box.Class = "card";
-        // 卡片宽度与标签列都要容得下中文选项名：320px 卡片 + 96px 标签列
-        // 会把"笔刷大小"截成"笔刷…"（十个项目的选项名普遍 4~6 个字）。
-        this.box.Prefer(380, 0);
-        center.Add(this.box);
-        this.col = Flex.Column();
-        this.col.Gap(10);
-        this.box.Add(this.col);
-        this.titleLabel = new Label(this.titleText);
-        this.col.Add(this.titleLabel);
-        if (this.model != null) {
-            for (int r = 0; r < this.model.Count(); r = r + 1) {
-                SettingRow row = this.model.RowAt(r);
-                if (row == null || row.ChoiceCount() == 0) { continue; }
-                Flex line = new Flex();
-                line.Align("center");
-                line.Gap(6);
-                Label name = new Label(row.Label);
-                name.Prefer(132, 0);
-                line.Add(name);
-                for (int c = 0; c < row.ChoiceCount(); c = c + 1) {
-                    Button b = new Button(row.Choices[c]);
-                    line.Add(b);
-                    this.choiceButtons.Add(b);
-                    this.choiceRow.Add(r);
-                    this.choiceIndex.Add(c);
-                    int selectedRow = r; int selectedIndex = c;
-                    b.Click.Add(() => SettingsOverlay.ChoiceClicked(target, selectedRow, selectedIndex));
-                }
-                this.col.Add(line);
+    public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
+        if (!this.open || button != 0) { return; }
+        if (localX >= this.closeX && localX < this.closeX + this.closeW
+            && localY >= this.closeY && localY < this.closeY + this.closeH) {
+            this.SetOpen(false);
+            return;
+        }
+        SettingsModel? m = this.model;
+        if (m == null) { return; }
+        for (int i = 0; i < this.btnX.Count; i = i + 1) {
+            if (localX >= this.btnX[i] && localX < this.btnX[i] + this.btnW[i]
+                && localY >= this.btnY[i] && localY < this.btnY[i] + this.btnH[i]) {
+                m.Select(this.choiceRow[i], this.choiceIndex[i]);
+                this.Refresh();
+                return;
             }
         }
-        this.closeButton = new Button(this.closeText);
-        this.closeButton.Click.Add(() => SettingsOverlay.CloseClicked(target));
-        this.col.Add(this.closeButton);
-        this.Refresh();
-        this.root.visible = this.open;
+    }
+
+    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
+        if (!this.open || w <= 0 || h <= 0) { return; }
+        SettingsModel? m = this.model;
+        int rowCount = m != null ? m.Count() : 0;
+        int cardW = 420;
+        if (cardW > w - 32) { cardW = w - 32; }
+        int cardH = 100 + rowCount * 40;
+        int cx = x + (w - cardW) / 2;
+        int cy = y + (h - cardH) / 2;
+
+        ctx.FillRect(x, y, w, h, unchecked((int)0x88000000));
+        ctx.FillRoundRect(cx, cy, cardW, cardH, 10, theme.Surface);
+        ctx.BorderRoundRect(cx, cy, cardW, cardH, 10, theme.SurfaceBorder);
+        ctx.DrawText(cx + 18, cy + 14, cardW - 36, 26, this.titleText, theme.Text, 16, true, false);
+
+        int btnIdx = 0;
+        int curY = cy + 48;
+        if (m != null) {
+            for (int r = 0; r < rowCount; r = r + 1) {
+                SettingRow row = m.RowAt(r);
+                if (row == null || row.ChoiceCount() == 0) { continue; }
+                ctx.DrawText(cx + 18, curY + 4, 130, 24, row.Label, theme.Text, 13, false, false);
+                int bx = cx + 154;
+                int availW = cardW - 172;
+                int bw = availW / row.ChoiceCount() - 6;
+                if (bw < 48) { bw = 48; }
+                for (int c = 0; c < row.ChoiceCount(); c = c + 1) {
+                    bool on = row.Current == c;
+                    ctx.FillRoundRect(bx, curY, bw, 28, 6, on ? theme.Accent : theme.Bg);
+                    ctx.BorderRoundRect(bx, curY, bw, 28, 6, on ? theme.Accent : theme.SurfaceBorder);
+                    ctx.DrawText(bx, curY + 4, bw, 20, row.Choices[c], on ? unchecked((int)0xFFFFFFFF) : theme.Text, 12, on, true);
+                    if (btnIdx < this.btnX.Count) {
+                        this.btnX[btnIdx] = bx - x;
+                        this.btnY[btnIdx] = curY - y;
+                        this.btnW[btnIdx] = bw;
+                        this.btnH[btnIdx] = 28;
+                    }
+                    btnIdx = btnIdx + 1;
+                    bx = bx + bw + 6;
+                }
+                curY = curY + 40;
+            }
+        }
+
+        int cw = 96;
+        int ch = 30;
+        int clx = cx + cardW - cw - 18;
+        int cly = cy + cardH - ch - 14;
+        ctx.FillRoundRect(clx, cly, cw, ch, 6, theme.Bg);
+        ctx.BorderRoundRect(clx, cly, cw, ch, 6, theme.SurfaceBorder);
+        ctx.DrawText(clx, cly + 5, cw, 20, this.closeText, theme.Text, 13, false, true);
+        this.closeX = clx - x;
+        this.closeY = cly - y;
+        this.closeW = cw;
+        this.closeH = ch;
     }
 }

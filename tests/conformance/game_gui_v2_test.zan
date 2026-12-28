@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using Zan.Gui;
+using Zan.Gui.Core;
+using Zan.Game;
+using Zan.Game.Core;
+using Zan.Game.Foundation;
+using Zan.Game.Foundation.Gui;
+using Zan.Game.Kit;
+using Zan.Game.Render3D;
+using Zan.Game.Render3D.Software;
+
+namespace Zan.Game.Gui.Tests;
+
+public class DummyEntity : Entity {
+    public DummyEntity(int id) : base(id, "hero") {
+        this.X = 100.0;
+        this.Y = 80.0;
+    }
+
+    public override void OnRender(Scene scene, Canvas c, double interpX, double interpY) {
+        CDraw.FillRect(c, (int)interpX, (int)interpY, 24, 24, CDraw.Argb(255, 80, 200, 120));
+        CText.DrawPx(c, "HP 100", (int)interpX, (int)interpY - 16, 12, unchecked((int)0xFFFFFFFF));
+    }
+}
+
+public class GameGuiV2Test {
+    public static int Main() {
+        List<DrawCmd> cmds = new List<DrawCmd>();
+        PaintContext ctx = new PaintContext(cmds);
+        Theme theme = new Theme();
+
+        Scene scene = Scene.Create("arena", 640, 360, 256);
+        scene.AddEntity(new DummyEntity(1));
+        GameViewport vp = GameViewport.Create(scene);
+        vp.SetHudRenderer((Canvas c, int w, int h) => {
+            CDraw.FillCircle(c, 32, 32, 12, 255, 180, 60, 255);
+        });
+        vp.StepLogic();
+        vp.Paint(ctx, theme, 0, 0, 640, 360, 100);
+        int vpCmds = ctx.CommandCount;
+        if (vpCmds < 3) {
+            Console.WriteLine("FAIL vpCmds=" + vpCmds.ToString());
+            return 1;
+        }
+
+        // SettingsOverlay + HudLayer
+        GameSettings settings = new GameSettings();
+        List<string> opts = new List<string>();
+        opts.Add("low");
+        opts.Add("high");
+        settings.AddOption("quality", "画质", "high", opts);
+        SettingsModel sm = new SettingsModel(settings);
+        SettingsOverlay ov = new SettingsOverlay(sm);
+        ov.SetOpen(true);
+        HudLayer hud = new HudLayer();
+        hud.Add(ov);
+        hud.Paint(ctx, theme, 0, 0, 640, 360, 100);
+        if (ov.ButtonCount() != 2 || ov.ButtonClassAt(1) != "primary") {
+            Console.WriteLine("FAIL settingsOverlay");
+            return 2;
+        }
+
+        // SceneRouter + GuiHost (headless construction check)
+        SceneRouter router = SceneRouter.Create("TestGame", 640, 360);
+        HtmlScene s1 = new HtmlScene();
+        router.Register("menu", s1);
+        if (!router.Go("menu")) {
+            Console.WriteLine("FAIL router.Go");
+            return 3;
+        }
+
+        // SpriteBatch (Kit)
+        Zan.Game.Kit.SpriteBatch sb = Zan.Game.Kit.SpriteBatch.Create(64);
+        Canvas c2 = new Canvas(ctx, 0, 0, 640, 360);
+        sb.Begin(c2);
+        sb.DrawRect(10, 10, 20, 20, unchecked((int)0xFF3399FF));
+        sb.DrawBall(50, 50, 10, 255, 120, 40, 255);
+        sb.End();
+        sb.Dispose();
+        c2.Destroy();
+
+        // DebugConsole
+        DebugConsole dc = DebugConsole.Create();
+        dc.Toggle();
+        dc.SubmitCommand("echo hello_v2");
+        if (dc.logs.Count < 2) {
+            Console.WriteLine("FAIL debugConsole");
+            return 4;
+        }
+
+        Console.WriteLine("PASS game_gui_v2 (vpCmds=" + vpCmds.ToString() + ", totalCmds=" + ctx.CommandCount.ToString() + ", hud=" + hud.Count().ToString() + ")");
+        return 0;
+    }
+}

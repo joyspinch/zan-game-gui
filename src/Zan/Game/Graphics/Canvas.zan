@@ -1,0 +1,441 @@
+using System;
+using System.Collections.Generic;
+using Zan.Drawing.Imaging.Codecs;
+using Zan.Gui;
+
+namespace Zan.Game;
+
+internal sealed class CanvasSurfaceSlot {
+    public PaintContext? Ctx;
+    public int OriginX;
+    public int OriginY;
+    public int Width;
+    public int Height;
+}
+
+// Zan.Game v2 统一 2D/3D 游戏画布（直驱 Zan.Gui v2 PaintContext + ImageData，零 v1 GuiRuntime 依赖）。
+// 既支持挂载在 CustomWidget.Paint 中实时发射 GPU/CPU 绘制指令，也支持无头尺寸承载与 3D RHI 帧读回合成。
+public class Canvas {
+    private static int nextSurfaceId = 2000;
+    private static Dictionary<int, CanvasSurfaceSlot>? surfaces;
+
+    private int surfaceId;
+    private int width;
+    private int height;
+    private int originX;
+    private int originY;
+    private PaintContext? ctx;
+
+    public Canvas(int w, int h) {
+        this.surfaceId = Canvas.nextSurfaceId;
+        Canvas.nextSurfaceId = Canvas.nextSurfaceId + 1;
+        this.width = w > 0 ? w : 1;
+        this.height = h > 0 ? h : 1;
+        this.originX = 0;
+        this.originY = 0;
+        this.ctx = null;
+        Canvas.BindSurface(this.surfaceId, null, 0, 0, this.width, this.height);
+    }
+
+    public Canvas(PaintContext? ctx, int originX, int originY, int w, int h) {
+        this.surfaceId = Canvas.nextSurfaceId;
+        Canvas.nextSurfaceId = Canvas.nextSurfaceId + 1;
+        this.ctx = ctx;
+        this.originX = originX;
+        this.originY = originY;
+        this.width = w > 0 ? w : 1;
+        this.height = h > 0 ? h : 1;
+        Canvas.BindSurface(this.surfaceId, ctx, originX, originY, this.width, this.height);
+    }
+
+    public void BindFrame(PaintContext? ctx, int originX, int originY, int w, int h) {
+        this.ctx = ctx;
+        this.originX = originX;
+        this.originY = originY;
+        this.width = w > 0 ? w : 1;
+        this.height = h > 0 ? h : 1;
+        Canvas.BindSurface(this.surfaceId, ctx, originX, originY, this.width, this.height);
+    }
+
+    public void UnbindFrame() {
+        this.ctx = null;
+        Canvas.BindSurface(this.surfaceId, null, 0, 0, this.width, this.height);
+    }
+
+    public int SurfaceId() { return this.surfaceId; }
+    public int Width() { return this.width; }
+    public int Height() { return this.height; }
+    public PaintContext? PaintCtx() { return this.ctx; }
+
+    public bool Resize(int w, int h) {
+        if (w <= 0 || h <= 0) { return false; }
+        this.width = w;
+        this.height = h;
+        Canvas.BindSurface(this.surfaceId, this.ctx, this.originX, this.originY, this.width, this.height);
+        return true;
+    }
+
+    public void Destroy() {
+        Canvas.UnbindSurface(this.surfaceId);
+        this.ctx = null;
+    }
+
+    public static string Backend() {
+#if ((MACOS || IOS) && ARM64) || WINDOWS
+        return "rhi";
+#else
+        return "soft";
+#endif
+    }
+
+    internal static void BindSurface(int id, PaintContext? ctx, int ox, int oy, int w, int h) {
+        Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
+        if (map == null) {
+            map = new Dictionary<int, CanvasSurfaceSlot>();
+            Canvas.surfaces = map;
+        }
+        CanvasSurfaceSlot slot;
+        if (map.ContainsKey(id)) {
+            slot = map[id];
+        } else {
+            slot = new CanvasSurfaceSlot();
+            map[id] = slot;
+        }
+        slot.Ctx = ctx;
+        slot.OriginX = ox;
+        slot.OriginY = oy;
+        slot.Width = w;
+        slot.Height = h;
+    }
+
+    internal static void UnbindSurface(int id) {
+        Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
+        if (map != null && map.ContainsKey(id)) {
+            map.Remove(id);
+        }
+    }
+
+    public static bool TryGetSurfaceSize(int surfaceId, out int w, out int h) {
+        w = 0;
+        h = 0;
+        Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
+        if (map == null || !map.ContainsKey(surfaceId)) { return false; }
+        CanvasSurfaceSlot slot = map[surfaceId];
+        w = slot.Width;
+        h = slot.Height;
+        return w > 0 && h > 0;
+    }
+
+    public static nint SurfaceBitmap(int surfaceId) { return (nint)0; }
+
+    public static void BlitPixels(int surfaceId, nint nativeBitmap, int dx, int dy, int dw, int dh) {
+        if (nativeBitmap == (nint)0 || dw <= 0 || dh <= 0) { return; }
+        Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
+        if (map == null || !map.ContainsKey(surfaceId)) { return; }
+        CanvasSurfaceSlot slot = map[surfaceId];
+        PaintContext? p = slot.Ctx;
+        if (p == null) { return; }
+        int ps = sizeof(nint);
+        nint pxPtr = new Span<nint>(nativeBitmap, 1)[0];
+        int bw = new Span<int>(nativeBitmap + (nint)ps, 1)[0];
+        int bh = new Span<int>(nativeBitmap + (nint)(ps + 4), 1)[0];
+        int stride = new Span<int>(nativeBitmap + (nint)(ps + 8), 1)[0];
+        if (pxPtr == (nint)0 || bw <= 0 || bh <= 0 || stride < bw) { return; }
+        int[] pixels = new int[bw * bh];
+        for (int row = 0; row < bh; row = row + 1) {
+            Span<int> srcRow = new Span<int>(pxPtr + (nint)((long)row * (long)stride * 4L), bw);
+            int dstOff = row * bw;
+            for (int col = 0; col < bw; col = col + 1) {
+                pixels[dstOff + col] = srcRow[col];
+            }
+        }
+        ImageData img = new ImageData(bw, bh, pixels);
+        p.DrawImage(slot.OriginX + dx, slot.OriginY + dy, dw, dh, img);
+    }
+
+    public static void BlitPixelsBatch(int surfaceId, nint nativeBitmap, nint quads, int count) {
+        if (nativeBitmap == (nint)0 || quads == (nint)0 || count <= 0) { return; }
+        Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
+        if (map == null || !map.ContainsKey(surfaceId)) { return; }
+        CanvasSurfaceSlot slot = map[surfaceId];
+        PaintContext? p = slot.Ctx;
+        if (p == null) { return; }
+        int ps = sizeof(nint);
+        nint pxPtr = new Span<nint>(nativeBitmap, 1)[0];
+        int bw = new Span<int>(nativeBitmap + (nint)ps, 1)[0];
+        int bh = new Span<int>(nativeBitmap + (nint)(ps + 4), 1)[0];
+        int stride = new Span<int>(nativeBitmap + (nint)(ps + 8), 1)[0];
+        if (pxPtr == (nint)0 || bw <= 0 || bh <= 0 || stride < bw) { return; }
+        int[] pixels = new int[bw * bh];
+        for (int row = 0; row < bh; row = row + 1) {
+            Span<int> srcRow = new Span<int>(pxPtr + (nint)((long)row * (long)stride * 4L), bw);
+            int dstOff = row * bw;
+            for (int col = 0; col < bw; col = col + 1) {
+                pixels[dstOff + col] = srcRow[col];
+            }
+        }
+        ImageData img = new ImageData(bw, bh, pixels);
+        Span<float> q = new Span<float>(quads, count * 10);
+        for (int i = 0; i < count; i = i + 1) {
+            int off = i * 10;
+            int dx = (int)q[off + 0];
+            int dy = (int)q[off + 1];
+            int dw = (int)q[off + 2];
+            int dh = (int)q[off + 3];
+            if (dw > 0 && dh > 0) {
+                p.DrawImage(slot.OriginX + dx, slot.OriginY + dy, dw, dh, img);
+            }
+        }
+    }
+
+    // ---- 静态文字度量与图像解码缓存 ----
+
+    public static int MeasureText(string text, int fontSize) {
+        if (text == null || text == "") { return 0; }
+        int fs = fontSize > 0 ? fontSize : 14;
+        return Zan.Gui.Native.PlatformHost.MeasureTextWidth(text, fs, false);
+    }
+
+    public static int FontHeight(int fontSize) {
+        int fs = fontSize > 0 ? fontSize : 14;
+        return fs + 4;
+    }
+
+    public static int ImageLoadMem(string key, byte[] bytes, int len) {
+        if (key == null || key == "" || bytes == null || len <= 0) { return 0; }
+        return ImageCacheEngine.LoadMemMax(key, bytes, len, 0);
+    }
+
+    public static int ImageWidth(string key) {
+        if (key == null || key == "") { return 0; }
+        nint ptr = ImageCacheEngine.Get(key);
+        if (ptr == (nint)0) { return 0; }
+        return new Span<int>(ptr + (nint)sizeof(nint), 1)[0];
+    }
+
+    public static int ImageHeight(string key) {
+        if (key == null || key == "") { return 0; }
+        nint ptr = ImageCacheEngine.Get(key);
+        if (ptr == (nint)0) { return 0; }
+        return new Span<int>(ptr + (nint)(sizeof(nint) + 4), 1)[0];
+    }
+
+    // ---- 2D 绘制原语 ----
+
+    public void Clear(int color) {
+        PaintContext? p = this.ctx;
+        if (p == null) { return; }
+        p.FillRect(this.originX, this.originY, this.width, this.height, color);
+    }
+
+    public void ClearRect(int x, int y, int w, int h, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null || w <= 0 || h <= 0) { return; }
+        p.FillRect(this.originX + x, this.originY + y, w, h, color);
+    }
+
+    public void ResetTransform() { }
+
+    public void ResetClip() {
+        PaintContext? p = this.ctx;
+        if (p != null) { p.ResetClip(); }
+    }
+
+    public void PushClipRect(int x, int y, int w, int h) {
+        PaintContext? p = this.ctx;
+        if (p != null) { p.SetClip(this.originX + x, this.originY + y, w, h); }
+    }
+
+    public void PopClipRect() {
+        PaintContext? p = this.ctx;
+        if (p != null) { p.ResetClip(); }
+    }
+
+    public void FillRect(int x, int y, int w, int h, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null || w <= 0 || h <= 0) { return; }
+        p.FillRect(this.originX + x, this.originY + y, w, h, color);
+    }
+
+    public void DrawRect(int x, int y, int w, int h, int color, int thickness = 1) {
+        PaintContext? p = this.ctx;
+        if (p == null || w <= 0 || h <= 0) { return; }
+        if (thickness <= 1) {
+            p.FillRect(this.originX + x, this.originY + y, w, h, color);
+            return;
+        }
+        int t = thickness;
+        int rx = this.originX + x;
+        int ry = this.originY + y;
+        p.FillRect(rx, ry, w, t, color);
+        p.FillRect(rx, ry + h - t, w, t, color);
+        p.FillRect(rx, ry, t, h, color);
+        p.FillRect(rx + w - t, ry, t, h, color);
+    }
+
+    public void FillVGrad(int x, int y, int w, int h, int colorTop, int colorBottom) {
+        PaintContext? p = this.ctx;
+        if (p == null || w <= 0 || h <= 0) { return; }
+        p.LinearGradient(this.originX + x, this.originY + y, w, h, 0, colorTop, colorBottom, false);
+    }
+
+    public void FillRoundRect(int x, int y, int w, int h, int radius, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null || w <= 0 || h <= 0) { return; }
+        p.FillRoundRect(this.originX + x, this.originY + y, w, h, radius, color);
+    }
+
+    public void DrawRoundRect(int x, int y, int w, int h, int radius, int color, int thickness = 1) {
+        PaintContext? p = this.ctx;
+        if (p == null || w <= 0 || h <= 0) { return; }
+        p.BorderRoundRect(this.originX + x, this.originY + y, w, h, radius, color);
+    }
+
+    public void FillCircle(int cx, int cy, int radius, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null || radius <= 0) { return; }
+        p.FillCircle(this.originX + cx, this.originY + cy, radius, color);
+    }
+
+    public void DrawCircle(int cx, int cy, int radius, int color, int thickness = 1) {
+        PaintContext? p = this.ctx;
+        if (p == null || radius <= 0) { return; }
+        p.StrokeCircle(this.originX + cx, this.originY + cy, radius, thickness > 0 ? thickness : 1, color);
+    }
+
+    public void FillRadial(int cx, int cy, int radius, int color, int alpha) {
+        PaintContext? p = this.ctx;
+        if (p == null || radius <= 0 || alpha <= 0) { return; }
+        int rgb = color & 0x00FFFFFF;
+        int cOuter = ((alpha / 3) << 24) | rgb;
+        int cInner = ((alpha * 2 / 3) << 24) | rgb;
+        p.FillCircle(this.originX + cx, this.originY + cy, radius, cOuter);
+        if (radius > 4) {
+            p.FillCircle(this.originX + cx, this.originY + cy, radius * 6 / 10, cInner);
+        }
+    }
+
+    public void FillSector(int cx, int cy, int innerR, int outerR, int startDeg, int endDeg, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null || outerR <= 0) { return; }
+        double sweep = (double)(endDeg - startDeg);
+        if (innerR <= 0) {
+            p.FillPie(this.originX + cx, this.originY + cy, outerR, (double)startDeg, sweep, color);
+        } else {
+            int midR = (innerR + outerR) / 2;
+            int thick = outerR - innerR;
+            if (thick < 1) { thick = 1; }
+            p.DrawArc(this.originX + cx, this.originY + cy, midR, (double)startDeg, sweep, thick, color);
+        }
+    }
+
+    public void DrawLine(int x0, int y0, int x1, int y1, int color, int thickness = 1) {
+        PaintContext? p = this.ctx;
+        if (p == null) { return; }
+        p.DrawLine(this.originX + x0, this.originY + y0, this.originX + x1, this.originY + y1,
+            thickness > 0 ? thickness : 1, color);
+    }
+
+    public void FillTriangle(int x0, int y0, int x1, int y1, int x2, int y2, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null) { return; }
+        int[] xs = new int[3];
+        int[] ys = new int[3];
+        xs[0] = this.originX + x0; ys[0] = this.originY + y0;
+        xs[1] = this.originX + x1; ys[1] = this.originY + y1;
+        xs[2] = this.originX + x2; ys[2] = this.originY + y2;
+        p.FillPolygon(xs, ys, 3, color);
+    }
+
+    public void FillQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, int color) {
+        PaintContext? p = this.ctx;
+        if (p == null) { return; }
+        int[] xs = new int[4];
+        int[] ys = new int[4];
+        xs[0] = this.originX + x0; ys[0] = this.originY + y0;
+        xs[1] = this.originX + x1; ys[1] = this.originY + y1;
+        xs[2] = this.originX + x2; ys[2] = this.originY + y2;
+        xs[3] = this.originX + x3; ys[3] = this.originY + y3;
+        p.FillPolygon(xs, ys, 4, color);
+    }
+
+    public void FillDiamond(int cx, int cy, int rad, int color) {
+        this.FillQuad(cx, cy - rad, cx + rad, cy, cx, cy + rad, cx - rad, cy, color);
+    }
+
+    public void DrawText(int x, int y, string text, int color, int fontSize) {
+        PaintContext? p = this.ctx;
+        if (p == null || text == null || text == "") { return; }
+        int fs = fontSize > 0 ? fontSize : 14;
+        int tw = Canvas.MeasureText(text, fs) + 8;
+        p.DrawText(this.originX + x, this.originY + y, tw, fs + 6, text, color, fs, false, false);
+    }
+
+    public void DrawTextBold(int x, int y, string text, int color, int fontSize) {
+        PaintContext? p = this.ctx;
+        if (p == null || text == null || text == "") { return; }
+        int fs = fontSize > 0 ? fontSize : 14;
+        int tw = Canvas.MeasureText(text, fs) + 12;
+        p.DrawText(this.originX + x, this.originY + y, tw, fs + 6, text, color, fs, true, false);
+    }
+
+    public void DrawTextOutlined(int x, int y, string text, int color, int outlineColor, int fontSize, int offset) {
+        int o = offset > 0 ? offset : 1;
+        this.DrawText(x - o, y, text, outlineColor, fontSize);
+        this.DrawText(x + o, y, text, outlineColor, fontSize);
+        this.DrawText(x, y - o, text, outlineColor, fontSize);
+        this.DrawText(x, y + o, text, outlineColor, fontSize);
+        this.DrawText(x, y, text, color, fontSize);
+    }
+
+    public void DrawTextBox(int x, int y, int w, int h, string text, int color, int fontSize, int maxLines, bool centered) {
+        PaintContext? p = this.ctx;
+        if (p == null || text == null || text == "" || w <= 0 || h <= 0) { return; }
+        int fs = fontSize > 0 ? fontSize : 14;
+        p.SetClip(this.originX + x, this.originY + y, w, h);
+        p.DrawText(this.originX + x, this.originY + y, w, h, text, color, fs, false, centered);
+        p.ResetClip();
+    }
+
+    public void BlitImage(string key, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh) {
+        if (key == null || key == "" || dw <= 0 || dh <= 0) { return; }
+        nint bmp = ImageCacheEngine.Get(key);
+        if (bmp == (nint)0) { return; }
+        Canvas.BlitPixels(this.surfaceId, bmp, dx, dy, dw, dh);
+    }
+
+    public void BlitSurface(Canvas? src, int dx, int dy, int sx, int sy, int sw, int sh) { }
+    public void CompositeSurface(Canvas? src, int dx, int dy, int dw, int dh, int alphaPermille) { }
+
+    // ---- 批量图元提交（Kit.SpriteBatch 用） ----
+
+    public void FillRects(nint buf, int count) {
+        PaintContext? p = this.ctx;
+        if (p == null || buf == (nint)0 || count <= 0) { return; }
+        Span<int> d = new Span<int>(buf, count * 5);
+        for (int i = 0; i < count; i = i + 1) {
+            int off = i * 5;
+            p.FillRect(this.originX + d[off], this.originY + d[off + 1], d[off + 2], d[off + 3], d[off + 4]);
+        }
+    }
+
+    public void FillCircles(nint buf, int count) {
+        PaintContext? p = this.ctx;
+        if (p == null || buf == (nint)0 || count <= 0) { return; }
+        Span<int> d = new Span<int>(buf, count * 4);
+        for (int i = 0; i < count; i = i + 1) {
+            int off = i * 4;
+            p.FillCircle(this.originX + d[off], this.originY + d[off + 1], d[off + 2], d[off + 3]);
+        }
+    }
+
+    public void FillRadials(nint buf, int count) {
+        PaintContext? p = this.ctx;
+        if (p == null || buf == (nint)0 || count <= 0) { return; }
+        Span<int> d = new Span<int>(buf, count * 5);
+        for (int i = 0; i < count; i = i + 1) {
+            int off = i * 5;
+            this.FillRadial(d[off], d[off + 1], d[off + 2], d[off + 3], d[off + 4]);
+        }
+    }
+}

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using Zan.Gui;
-using Zan.Gui.Graphics;
 using Zan.Game.Graphics;
 using Zan.Game.Graphics.Gpu;
 using Zan.Render3D.Quality;
@@ -272,9 +271,6 @@ public class Renderer3D {
     // 异步提交 3D 帧到统一独立渲染线程（与 2D 共享同一 GL 上下文、零同步停顿）；未启用渲染线程时原地执行。
     public bool DrawFrameAsync(Canvas canvas, RenderPlan plan) {
         if (canvas == null || plan == null) { return false; }
-        if (GuiRuntime.IsRenderThreadActive()) {
-            return GuiRuntime.EnqueueRenderJob(() => { this.Draw(canvas, plan); });
-        }
         return this.Draw(canvas, plan) != 0;
     }
 
@@ -721,7 +717,7 @@ public class Renderer3D {
                 lastMat = sit;
                 RenderTransform.MulInto(ref this.scratch, vp, sit.Model);
                 int sTint = this.UseCpuLighting ? sit.Tint : sit.Albedo;
-                if (canvas.DrawMesh3DEx(sit.MeshKey, this.scratch, Mat4.Zero, sTint, sit.TextureKey) == 1) {
+                if (canvas.DrawMesh3DEx(sit.MeshKey, this.scratch, sit.Model, sTint, sit.TextureKey) == 1) {
                     drawn = drawn + 1;
                 }
             }
