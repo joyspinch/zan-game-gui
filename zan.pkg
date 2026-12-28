@@ -1,7 +1,7 @@
 name = "Zan.Game.Gui"
 namespace_root = "Zan.Game"
 version = "2.0.0"
-description = "GUI, RHI/GPU 3D renderer, Canvas HUD, Kit drawing, and HTML SceneRouter bindings for Zan.Game on Zan.Gui v2"
+description = "GUI, RHI/GPU 3D renderer, Canvas HUD, Kit drawing, and HTML SceneRouter bindings for Zan.Game on Zan.Gui"
 author = "Zan Team"
 license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["Clipboard", "File", "Native", "Process"]

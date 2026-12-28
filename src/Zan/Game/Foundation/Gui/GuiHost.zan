@@ -121,7 +121,7 @@ internal sealed class GuiHostStageWidget : CustomWidget {
     }
 }
 
-// Zan.Gui v2 游戏宿主：基于 Window + CustomWidget 驱动固定步长模拟、输入路由与舞台/HUD 渲染。
+// Zan.Gui 游戏宿主：基于 Window + CustomWidget 驱动固定步长模拟、输入路由与舞台/HUD 渲染。
 public class GuiHost {
     public string title;
     public int logicalWidth;

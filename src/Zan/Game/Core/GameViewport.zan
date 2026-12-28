@@ -4,7 +4,7 @@ using Zan.Game.Input;
 
 namespace Zan.Game.Core;
 
-// 官方游戏世界视口集成控件（Zan.Gui v2 CustomWidget 实现）。
+// 官方游戏世界视口集成控件（Zan.Gui CustomWidget 实现）。
 // 无缝缝合底层 PaintContext / 3D RHI 渲染与上层高频游戏世界逻辑。
 public class GameViewport : CustomWidget {
     public Scene? activeScene;

@@ -3,7 +3,7 @@ using Zan.Gui;
 
 namespace Zan.Game.Debug;
 
-// 调试面板（Zan.Gui v2 CustomWidget 实现）：把行模型渲染为半透明 HUD 覆盖层。
+// 调试面板（Zan.Gui CustomWidget 实现）：把行模型渲染为半透明 HUD 覆盖层。
 public class DebugPanel : CustomWidget {
     private List<string> lines;
 

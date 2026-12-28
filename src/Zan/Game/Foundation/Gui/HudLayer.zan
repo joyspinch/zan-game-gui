@@ -4,7 +4,7 @@ using Zan.Gui;
 
 namespace Zan.Game.Foundation.Gui;
 
-// 声明式游戏 HUD 挂载层（Zan.Gui v2 CustomWidget 实现）。
+// 声明式游戏 HUD 挂载层（Zan.Gui CustomWidget 实现）。
 // 允许在游戏世界画布之上叠加任意 CustomWidget 浮层（设置面板、调试面板、血条等）。
 public class HudLayer {
     public List<CustomWidget> widgets;

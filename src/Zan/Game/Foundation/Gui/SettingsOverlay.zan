@@ -4,7 +4,7 @@ using Zan.Gui;
 
 namespace Zan.Game.Foundation.Gui;
 
-// 通用设置浮层（Zan.Gui v2 CustomWidget 实现）：把 SettingsModel 渲染为居中卡片与可点击档位按钮。
+// 通用设置浮层（Zan.Gui CustomWidget 实现）：把 SettingsModel 渲染为居中卡片与可点击档位按钮。
 public class SettingsOverlay : CustomWidget {
     SettingsModel? model;
     List<string> buttonClasses;

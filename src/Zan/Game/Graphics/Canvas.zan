@@ -13,7 +13,7 @@ internal sealed class CanvasSurfaceSlot {
     public int Height;
 }
 
-// Zan.Game v2 统一 2D/3D 游戏画布（直驱 Zan.Gui v2 PaintContext + ImageData，零 v1 GuiRuntime 依赖）。
+// Zan.Game 统一 2D/3D 游戏画布（直驱 Zan.Gui PaintContext + ImageData，零 v1 GuiRuntime 依赖）。
 // 既支持挂载在 CustomWidget.Paint 中实时发射 GPU/CPU 绘制指令，也支持无头尺寸承载与 3D RHI 帧读回合成。
 public class Canvas {
     private static int nextSurfaceId = 2000;

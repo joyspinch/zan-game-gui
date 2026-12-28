@@ -3,7 +3,7 @@ using Zan.Gui;
 
 namespace Zan.Game.Foundation.Gui;
 
-// HTML 场景基类（Zan.Gui v2 原生 Window HTML+CSS 管线，零 Zan.Gui.Markup 依赖）。
+// HTML 场景基类（Zan.Gui 原生 Window HTML+CSS 管线，零 Zan.Gui.Markup 依赖）。
 public class HtmlScene {
     public weak SceneRouter? router;
 

@@ -5,7 +5,7 @@ using Zan.Gui;
 
 namespace Zan.Game.Foundation.Gui;
 
-// HTML 场景路由器（Zan.Gui v2 实现）：一个窗口 + 若干场景，通过 Window.LoadHtml 切换界面。
+// HTML 场景路由器（Zan.Gui 实现）：一个窗口 + 若干场景，通过 Window.LoadHtml 切换界面。
 public class SceneRouter : IGuiHostLoop {
     public GuiHost host;
     Dictionary<string, HtmlScene> scenes;

@@ -24,7 +24,7 @@ public class DummyEntity : Entity {
     }
 }
 
-public class GameGuiV2Test {
+public class GameGuiTest {
     public static int Main() {
         List<DrawCmd> cmds = new List<DrawCmd>();
         PaintContext ctx = new PaintContext(cmds);
@@ -83,13 +83,13 @@ public class GameGuiV2Test {
         // DebugConsole
         DebugConsole dc = DebugConsole.Create();
         dc.Toggle();
-        dc.SubmitCommand("echo hello_v2");
+        dc.SubmitCommand("echo hello");
         if (dc.logs.Count < 2) {
             Console.WriteLine("FAIL debugConsole");
             return 4;
         }
 
-        Console.WriteLine("PASS game_gui_v2 (vpCmds=" + vpCmds.ToString() + ", totalCmds=" + ctx.CommandCount.ToString() + ", hud=" + hud.Count().ToString() + ")");
+        Console.WriteLine("PASS game_gui (vpCmds=" + vpCmds.ToString() + ", totalCmds=" + ctx.CommandCount.ToString() + ", hud=" + hud.Count().ToString() + ")");
         return 0;
     }
 }

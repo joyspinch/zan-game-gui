@@ -2,7 +2,7 @@ using Zan.Game.Render3D.Streaming;
 
 namespace Zan.Game.Gui.Graphics.Streaming;
 
-// 正交两通道流式表面渲染器（Zan.Gui v2 精简接口；GL 专用路径已在 v2 统一收敛至 UniversalRenderer3D）。
+// 正交两通道流式表面渲染器（Zan.Gui 精简接口；GL 专用路径已统一收敛至 UniversalRenderer3D）。
 public sealed class SurfaceRenderer3D {
     public const int PairCount = 27;
     public string Error = "";
