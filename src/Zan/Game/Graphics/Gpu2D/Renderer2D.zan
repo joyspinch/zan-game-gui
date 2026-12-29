@@ -1,15 +1,47 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace Zan.Game.Graphics.Gpu2D;
 
 // 2D / 2.5D 统一高性能游戏渲染器门面：
-// 一套管线同时驱动纯 2D 精灵/瓦片/粒子与 2.5D 俯视 Y-Sort / 2:1 等距视角立牌 + 动态光影，
-// 零 CPU 排序、零每帧堆分配、1~4 DrawCall 跑满原生硬件 GPU。
+// - 零虚调用 SIMD 直写：BeginFrame 一次获取三缓冲映射显存指针，每精灵/每光源 0 接口虚调用直接 Vector128.Store
+// - 跨平台 16x9 屏幕空间 Tile Light 256-bit 位掩码分箱：EndFrame 前亚微秒完成分箱，片元仅遍历命中该 Tile 的光源
+// - 一套管线同时驱动纯 2D 精灵/瓦片/粒子与 2.5D 俯视 Y-Sort / 2:1 等距视角立牌 + 动态光影
 public class Renderer2D {
+    public const int LightTileCols = 16;
+    public const int LightTileRows = 9;
+    public const int LightTileWords = 8; // 8 * 32 = 256 lights per tile
+    public const int LightTileGridBytes = 16 * 9 * 8 * 4; // 4608 bytes
+
     private IGpu2DDevice device;
     private Gpu2DAtlas atlas;
     public Gpu2DCamera Camera = new Gpu2DCamera();
     private bool ownsDevice;
+
+    // 帧内直写映射游标（零虚调用热路径）
+    private bool directMapped;
+    private nint solidPtr;
+    private int solidCap;
+    private int solidCount;
+    private nint opaquePtr;
+    private int opaqueCap;
+    private int opaqueCount;
+    private nint alphaPtr;
+    private int alphaCap;
+    private int alphaCount;
+    private nint addPtr;
+    private int addCap;
+    private int addCount;
+    private nint lightPtr;
+    private int lightCap;
+    private int lightCount;
+    private nint tileGridPtr;
+
+    // 轻量级光源屏幕分箱暂存（最多 256 盏，预分配 0 GC）
+    private float[] lightX = new float[256];
+    private float[] lightY = new float[256];
+    private float[] lightRad = new float[256];
 
     public Renderer2D(IGpu2DDevice? customDevice = null, int atlasSize = Gpu2DAtlas.DefaultSize) {
         if (customDevice != null) {
@@ -45,18 +77,94 @@ public class Renderer2D {
         this.Camera.HeightPx = heightPx > 0 ? heightPx : 1;
         this.device.SyncAtlas(this.atlas);
         this.device.BeginFrame(hwnd, this.Camera.WidthPx, this.Camera.HeightPx, this.Camera);
+        this.solidCount = 0;
+        this.opaqueCount = 0;
+        this.alphaCount = 0;
+        this.addCount = 0;
+        this.lightCount = 0;
+        this.directMapped = this.device.TryAcquireFrameBuffers(
+            out this.solidPtr, out this.solidCap,
+            out this.opaquePtr, out this.opaqueCap,
+            out this.alphaPtr, out this.alphaCap,
+            out this.addPtr, out this.addCap,
+            out this.lightPtr, out this.lightCap,
+            out this.tileGridPtr);
+    }
+
+    private void BuildLightTileGrid() {
+        if (this.tileGridPtr == (nint)0 || this.lightCount <= 0) { return; }
+        NativeMemory.Fill(this.tileGridPtr, 0, Renderer2D.LightTileGridBytes);
+        float camX = this.Camera.X;
+        float camY = this.Camera.Y;
+        float zoom = this.Camera.Zoom > 0.001f ? this.Camera.Zoom : 1.0f;
+        float invTileW = (float)Renderer2D.LightTileCols / (float)this.Camera.WidthPx;
+        float invTileH = (float)Renderer2D.LightTileRows / (float)this.Camera.HeightPx;
+        int lc = this.lightCount;
+        for (int i = 0; i < lc; i = i + 1) {
+            float sx = (this.lightX[i] - camX) * zoom;
+            float sy = (this.lightY[i] - camY) * zoom;
+            float sr = this.lightRad[i] * zoom;
+            int minTx = (int)((sx - sr) * invTileW);
+            int maxTx = (int)((sx + sr) * invTileW);
+            int minTy = (int)((sy - sr) * invTileH);
+            int maxTy = (int)((sy + sr) * invTileH);
+            if (maxTx < 0 || minTx >= Renderer2D.LightTileCols || maxTy < 0 || minTy >= Renderer2D.LightTileRows) {
+                continue;
+            }
+            if (minTx < 0) { minTx = 0; }
+            if (maxTx >= Renderer2D.LightTileCols) { maxTx = Renderer2D.LightTileCols - 1; }
+            if (minTy < 0) { minTy = 0; }
+            if (maxTy >= Renderer2D.LightTileRows) { maxTy = Renderer2D.LightTileRows - 1; }
+            int word = i >> 5;
+            uint bit = 1u << (i & 31);
+            for (int ty = minTy; ty <= maxTy; ty = ty + 1) {
+                int rowBase = (ty * Renderer2D.LightTileCols + minTx) * Renderer2D.LightTileWords + word;
+                for (int tx = minTx; tx <= maxTx; tx = tx + 1) {
+                    nint off = (nint)((long)rowBase * 4L);
+                    uint prev = (uint)Marshal.ReadInt32(this.tileGridPtr + off, 0);
+                    Marshal.WriteInt32(this.tileGridPtr + off, 0, (int)(prev | bit));
+                    rowBase = rowBase + Renderer2D.LightTileWords;
+                }
+            }
+        }
     }
 
     public void EndFrame(bool waitGpu = false) {
+        if (this.directMapped) {
+            this.BuildLightTileGrid();
+            this.device.CommitFrameCounts(this.solidCount, this.opaqueCount, this.alphaCount, this.addCount, this.lightCount);
+        }
         this.device.EndFrame(waitGpu);
+    }
+
+    private static void Write64(nint dst, float x, float y, float w, float h,
+                                float u0, float v0, float u1, float v1,
+                                float rotCos, float rotSin, float depthZ,
+                                uint colorRgba, uint flags, float elevation, float param) {
+        Vector128.Store(dst, Vector128.Create(x, y, w, h));
+        Vector128.Store(dst + (nint)16, Vector128.Create(u0, v0, u1, v1));
+        Vector128.Store(dst + (nint)32, Vector128.Create(rotCos, rotSin, depthZ, elevation));
+        Marshal.WriteInt32(dst + (nint)48, (int)colorRgba);
+        Marshal.WriteInt32(dst + (nint)52, (int)flags);
+        NativeMemory.At<float>(dst + (nint)56, 0) = param;
+        NativeMemory.At<float>(dst + (nint)60, 0) = 0.0f;
     }
 
     // ---- 2D 原语 ----
 
-    // 纯不透明精灵（零 discard_fragment，吃满 Apple Silicon TBDR 硬件 HSR / Early-Z）
+    // 纯不透明精灵（零 discard_fragment，吃满全硬件 Early-Z / TBDR HSR；直写零虚调用）
     public void DrawSpriteSolid(float x, float y, float w, float h,
                                 float u0, float v0, float u1, float v1,
                                 uint colorRgba = 0xFFFFFFFFu, float depthZ = 0.5f) {
+        if (this.directMapped) {
+            int idx = this.solidCount;
+            if (idx < this.solidCap) {
+                Renderer2D.Write64(this.solidPtr + (nint)((long)idx * 64L),
+                    x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, (uint)Gpu2DKind.Sprite, 0.0f, 0.0f);
+                this.solidCount = idx + 1;
+            }
+            return;
+        }
         this.device.PushOpaque(x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, (uint)Gpu2DKind.Sprite, 0.0f, 0.0f);
     }
 
@@ -64,6 +172,24 @@ public class Renderer2D {
                            float u0, float v0, float u1, float v1,
                            uint colorRgba = 0xFFFFFFFFu, float depthZ = 0.5f, bool opaqueCutout = true) {
         uint flags = (uint)Gpu2DKind.Sprite | (opaqueCutout ? Gpu2DFlags.Cutout : 0u);
+        if (this.directMapped) {
+            if (opaqueCutout) {
+                int idx = this.opaqueCount;
+                if (idx < this.opaqueCap) {
+                    Renderer2D.Write64(this.opaquePtr + (nint)((long)idx * 64L),
+                        x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+                    this.opaqueCount = idx + 1;
+                }
+            } else {
+                int idx = this.alphaCount;
+                if (idx < this.alphaCap) {
+                    Renderer2D.Write64(this.alphaPtr + (nint)((long)idx * 64L),
+                        x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+                    this.alphaCount = idx + 1;
+                }
+            }
+            return;
+        }
         if (opaqueCutout) {
             this.device.PushOpaque(x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
         } else {
@@ -76,6 +202,24 @@ public class Renderer2D {
                                   float cosA, float sinA, uint colorRgba = 0xFFFFFFFFu,
                                   float depthZ = 0.5f, bool opaqueCutout = true) {
         uint flags = (uint)Gpu2DKind.Sprite | (opaqueCutout ? Gpu2DFlags.Cutout : 0u);
+        if (this.directMapped) {
+            if (opaqueCutout) {
+                int idx = this.opaqueCount;
+                if (idx < this.opaqueCap) {
+                    Renderer2D.Write64(this.opaquePtr + (nint)((long)idx * 64L),
+                        x, y, w, h, u0, v0, u1, v1, cosA, sinA, depthZ, colorRgba, flags, 0.0f, 0.0f);
+                    this.opaqueCount = idx + 1;
+                }
+            } else {
+                int idx = this.alphaCount;
+                if (idx < this.alphaCap) {
+                    Renderer2D.Write64(this.alphaPtr + (nint)((long)idx * 64L),
+                        x, y, w, h, u0, v0, u1, v1, cosA, sinA, depthZ, colorRgba, flags, 0.0f, 0.0f);
+                    this.alphaCount = idx + 1;
+                }
+            }
+            return;
+        }
         if (opaqueCutout) {
             this.device.PushOpaque(x, y, w, h, u0, v0, u1, v1, cosA, sinA, depthZ, colorRgba, flags, 0.0f, 0.0f);
         } else {
@@ -85,6 +229,24 @@ public class Renderer2D {
 
     public void DrawRect(float x, float y, float w, float h, uint colorRgba, float depthZ = 0.5f, bool opaque = true) {
         uint flags = (uint)Gpu2DKind.Rect;
+        if (this.directMapped) {
+            if (opaque) {
+                int idx = this.solidCount;
+                if (idx < this.solidCap) {
+                    Renderer2D.Write64(this.solidPtr + (nint)((long)idx * 64L),
+                        x, y, w, h, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+                    this.solidCount = idx + 1;
+                }
+            } else {
+                int idx = this.alphaCount;
+                if (idx < this.alphaCap) {
+                    Renderer2D.Write64(this.alphaPtr + (nint)((long)idx * 64L),
+                        x, y, w, h, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+                    this.alphaCount = idx + 1;
+                }
+            }
+            return;
+        }
         if (opaque) {
             this.device.PushOpaque(x, y, w, h, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
         } else {
@@ -94,6 +256,15 @@ public class Renderer2D {
 
     public void DrawCircle(float cx, float cy, float radius, uint colorRgba, float depthZ = 0.5f) {
         float d = radius * 2.0f;
+        if (this.directMapped) {
+            int idx = this.alphaCount;
+            if (idx < this.alphaCap) {
+                Renderer2D.Write64(this.alphaPtr + (nint)((long)idx * 64L),
+                    cx - radius, cy - radius, d, d, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, (uint)Gpu2DKind.Circle, 0.0f, 0.0f);
+                this.alphaCount = idx + 1;
+            }
+            return;
+        }
         this.device.PushAlpha(cx - radius, cy - radius, d, d, 0.0f, 0.0f, 1.0f, 1.0f,
             1.0f, 0.0f, depthZ, colorRgba, (uint)Gpu2DKind.Circle, 0.0f, 0.0f);
     }
@@ -106,6 +277,15 @@ public class Renderer2D {
                                 uint colorRgba = 0xFFFFFFFFu, bool flipX = false, float layerBias = 0.0f) {
         float z = this.Camera.ComputeDepthZ(footY, layerBias);
         uint flags = (uint)Gpu2DKind.Billboard25D | Gpu2DFlags.Cutout | (flipX ? Gpu2DFlags.FlipX : 0u);
+        if (this.directMapped) {
+            int idx = this.opaqueCount;
+            if (idx < this.opaqueCap) {
+                Renderer2D.Write64(this.opaquePtr + (nint)((long)idx * 64L),
+                    footX - w * 0.5f, footY - h, w, h, u0, v0, u1, v1, 1.0f, 0.0f, z, colorRgba, flags, elevation, 0.0f);
+                this.opaqueCount = idx + 1;
+            }
+            return;
+        }
         this.device.PushOpaque(footX - w * 0.5f, footY - h, w, h, u0, v0, u1, v1,
             1.0f, 0.0f, z, colorRgba, flags, elevation, 0.0f);
     }
@@ -113,6 +293,16 @@ public class Renderer2D {
     // 2.5D 脚底柔边椭圆接触影（贴地绘制在实体下方极微深度偏移处）
     public void DrawShadowBlob(float footX, float footY, float rx, float ry, uint colorRgba = 0x70000000u) {
         float z = this.Camera.ComputeDepthZ(footY, -0.0005f);
+        if (this.directMapped) {
+            int idx = this.alphaCount;
+            if (idx < this.alphaCap) {
+                Renderer2D.Write64(this.alphaPtr + (nint)((long)idx * 64L),
+                    footX - rx, footY - ry, rx * 2.0f, ry * 2.0f, 0.0f, 0.0f, 1.0f, 1.0f,
+                    1.0f, 0.0f, z, colorRgba, (uint)Gpu2DKind.ShadowBlob | Gpu2DFlags.Unlit, 0.0f, 0.0f);
+                this.alphaCount = idx + 1;
+            }
+            return;
+        }
         this.device.PushAlpha(footX - rx, footY - ry, rx * 2.0f, ry * 2.0f,
             0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, z, colorRgba, (uint)Gpu2DKind.ShadowBlob | Gpu2DFlags.Unlit, 0.0f, 0.0f);
     }
@@ -123,6 +313,16 @@ public class Renderer2D {
         float wx; float wy;
         Gpu2DCamera.GridToIso((float)gx, (float)gy, tileW, tileH, out wx, out wy);
         float z = this.Camera.ComputeDepthZ(wy, -0.01f);
+        if (this.directMapped) {
+            int idx = this.opaqueCount;
+            if (idx < this.opaqueCap) {
+                Renderer2D.Write64(this.opaquePtr + (nint)((long)idx * 64L),
+                    wx - tileW * 0.5f, wy - tileH * 0.5f, tileW, tileH, u0, v0, u1, v1,
+                    1.0f, 0.0f, z, colorRgba, (uint)Gpu2DKind.IsoTile | Gpu2DFlags.Cutout, elevation, 0.0f);
+                this.opaqueCount = idx + 1;
+            }
+            return;
+        }
         this.device.PushOpaque(wx - tileW * 0.5f, wy - tileH * 0.5f, tileW, tileH,
             u0, v0, u1, v1, 1.0f, 0.0f, z, colorRgba, (uint)Gpu2DKind.IsoTile | Gpu2DFlags.Cutout, elevation, 0.0f);
     }
@@ -133,6 +333,24 @@ public class Renderer2D {
                              float depthZ = 0.05f, float elevation = 0.0f, bool additive = true) {
         float hs = size * 0.5f;
         uint flags = (uint)Gpu2DKind.SoftParticle | Gpu2DFlags.Unlit;
+        if (this.directMapped) {
+            if (additive) {
+                int idx = this.addCount;
+                if (idx < this.addCap) {
+                    Renderer2D.Write64(this.addPtr + (nint)((long)idx * 64L),
+                        cx - hs, cy - hs, size, size, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, elevation, 0.0f);
+                    this.addCount = idx + 1;
+                }
+            } else {
+                int idx = this.alphaCount;
+                if (idx < this.alphaCap) {
+                    Renderer2D.Write64(this.alphaPtr + (nint)((long)idx * 64L),
+                        cx - hs, cy - hs, size, size, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, elevation, 0.0f);
+                    this.alphaCount = idx + 1;
+                }
+            }
+            return;
+        }
         if (additive) {
             this.device.PushAdditive(cx - hs, cy - hs, size, size, 0.0f, 0.0f, 1.0f, 1.0f,
                 1.0f, 0.0f, depthZ, colorRgba, flags, elevation, 0.0f);
@@ -144,6 +362,20 @@ public class Renderer2D {
 
     public void AddPointLight(float x, float y, float radius, float intensity,
                               float r, float g, float b, float heightZ = 32.0f) {
+        if (this.directMapped) {
+            int idx = this.lightCount;
+            if (idx < this.lightCap && idx < 256) {
+                float rad = radius > 1.0f ? radius : 1.0f;
+                nint dst = this.lightPtr + (nint)((long)idx * 32L);
+                Vector128.Store(dst, Vector128.Create(x, y, 1.0f / (rad * rad), intensity));
+                Vector128.Store(dst + (nint)16, Vector128.Create(r, g, b, heightZ));
+                this.lightX[idx] = x;
+                this.lightY[idx] = y;
+                this.lightRad[idx] = rad;
+                this.lightCount = idx + 1;
+            }
+            return;
+        }
         this.device.PushLight(x, y, radius, intensity, r, g, b, heightZ);
     }
 

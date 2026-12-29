@@ -3,7 +3,10 @@ using System;
 namespace Zan.Game.Graphics.Gpu2D;
 
 // 2D / 2.5D 统一原生 GPU 设备契约（Apple Metal / D3D12 / Vulkan 共用）。
-// 热路径直接以 64 字节 SIMD 写入环形显存缓冲，实现稳态 0 堆分配、0 中间数组拷贝、硬件深度 2.5D 零排序遮挡。
+// 热路径支持两种模式：
+// 1. 零虚调用直写游标（TryAcquireFrameBuffers + CommitFrameCounts）：每帧仅 1 次接口调用，
+//    Renderer2D 直接以 64B SIMD 写入三缓冲映射显存与 16x9 Tile Light 256-bit 掩码网格。
+// 2. 兼容接口直推（PushOpaque/PushAlpha/PushAdditive/PushLight）。
 public interface IGpu2DDevice {
     bool Init();
     string BackendName();
@@ -12,7 +15,7 @@ public interface IGpu2DDevice {
 
     void SyncAtlas(Gpu2DAtlas atlas);
 
-    // 常驻静态层（10w+ 瓦片地图一次上传 GPU，每帧 0 字节 CPU 上传直接 1 DrawCall 渲染）
+    // 常驻静态层（10w+ 瓦片地图一次上传 GPU，自动按 256 实例分块记录 AABB，每帧 0 字节上传 + CPU 粗剔除合并 DrawCall）
     bool BeginStaticLayer(int maxInstances);
     void PushStatic(float x, float y, float w, float h,
                     float u0, float v0, float u1, float v1,
@@ -24,7 +27,17 @@ public interface IGpu2DDevice {
     // 动态帧录制
     void BeginFrame(nint hwnd, int widthPx, int heightPx, Gpu2DCamera camera);
 
-    // 不透明 / AlphaCutout 层（写入硬件 Depth32Float，2.5D 无需 CPU 排序）
+    // 零虚调用热路径：每帧一次获取当前三缓冲槽位的持久映射显存指针与 16x9 Tile Light 掩码指针（4608B）
+    bool TryAcquireFrameBuffers(
+        out nint solidPtr, out int solidCap,
+        out nint opaquePtr, out int opaqueCap,
+        out nint alphaPtr, out int alphaCap,
+        out nint addPtr, out int addCap,
+        out nint lightPtr, out int lightCap,
+        out nint tileGridPtr);
+    void CommitFrameCounts(int solidCount, int opaqueCount, int alphaCount, int addCount, int lightCount);
+
+    // 兼容接口直推：不透明 / AlphaCutout 层（写入硬件 Depth32Float，2.5D 无需 CPU 排序）
     void PushOpaque(float x, float y, float w, float h,
                     float u0, float v0, float u1, float v1,
                     float rotCos, float rotSin, float depthZ,

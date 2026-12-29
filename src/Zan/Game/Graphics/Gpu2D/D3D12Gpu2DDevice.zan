@@ -14,6 +14,8 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     private const int FrameSlots = 3;
     private const int InstanceBytes = 64;
     private const int MaxLights = 256;
+    private const int StaticChunkSize = 256;
+    private const int TileGridBytes = 4608;
     private const int InitialCapOpaque = 65536;
     private const int InitialCapAlpha = 16384;
     private const int InitialCapAdditive = 16384;
@@ -68,17 +70,27 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     private nint[] lightPtrs = new nint[3];
     private long[] lightVas = new long[3];
 
+    private nint[] tileGridBufs = new nint[3];
+    private nint[] tileGridPtrs = new nint[3];
+    private long[] tileGridVas = new long[3];
+
     private nint[] camBufs = new nint[3];
     private nint[] camPtrs = new nint[3];
     private long[] camVas = new long[3];
 
-    // 常驻静态层
+    // 常驻静态层（256-instance 空间分块 AABB）
     private nint staticBuf;
     private nint staticPtr;
     private long staticVa;
     private int staticCap;
     private int staticCount;
+    private int staticChunkCount;
+    private float[] staticChunkMinX = new float[0];
+    private float[] staticChunkMinY = new float[0];
+    private float[] staticChunkMaxX = new float[0];
+    private float[] staticChunkMaxY = new float[0];
     private bool staticEnabled = true;
+    private bool tileGridReady;
 
     // 图集与渲染目标
     private nint atlasTex;
@@ -134,6 +146,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
             + "StructuredBuffer<SpriteIn> sprites : register(t0);\n"
             + "StructuredBuffer<LightIn> lights : register(t1);\n"
             + "Texture2D atlasTex : register(t2);\n"
+            + "StructuredBuffer<uint> tileMasks : register(t3);\n"
             + "SamplerState atlasSmp : register(s0);\n"
             + "struct VertOut {\n"
             + "    float4 pos : SV_POSITION;\n"
@@ -181,6 +194,25 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
             + "    int lc = int(ambientLights.w);\n"
             + "    if (lc <= 0) return ambientLights.xyz;\n"
             + "    float3 lit = ambientLights.xyz;\n"
+            + "    if (projParams.w > 0.5) {\n"
+            + "        int tx = clamp(int(inp.pos.x * projParams.y), 0, 15);\n"
+            + "        int ty = clamp(int(inp.pos.y * projParams.z), 0, 8);\n"
+            + "        int tileBase = (ty * 16 + tx) * 8;\n"
+            + "        int words = (lc + 31) >> 5;\n"
+            + "        for (int w = 0; w < words; w++) {\n"
+            + "            uint m = tileMasks[tileBase + w];\n"
+            + "            while (m != 0u) {\n"
+            + "                uint bit = firstbitlow(m);\n"
+            + "                m &= m - 1u;\n"
+            + "                LightIn L = lights[(w << 5) + int(bit)];\n"
+            + "                float2 dxy = inp.worldPos - L.posRadInt.xy;\n"
+            + "                float dz = inp.elevation - L.colHeight.w;\n"
+            + "                float att = saturate(1.0 - (dot(dxy, dxy) + dz * dz) * L.posRadInt.z);\n"
+            + "                lit += L.colHeight.xyz * (att * att * L.posRadInt.w);\n"
+            + "            }\n"
+            + "        }\n"
+            + "        return lit;\n"
+            + "    }\n"
             + "    for (int i = 0; i < lc; i++) {\n"
             + "        LightIn L = lights[i];\n"
             + "        float2 dxy = inp.worldPos - L.posRadInt.xy;\n"
@@ -409,6 +441,10 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
                     this.lightBufs[i] = this.CreateUploadBuffer((long)D3D12Gpu2DDevice.MaxLights * 32L, out mp, out va);
                     this.lightPtrs[i] = mp; this.lightVas[i] = va;
 
+                    this.tileGridBufs[i] = this.CreateUploadBuffer((long)D3D12Gpu2DDevice.TileGridBytes, out mp, out va);
+                    this.tileGridPtrs[i] = mp; this.tileGridVas[i] = va;
+                    if (mp != (nint)0) { NativeMemory.Fill(mp, 0, D3D12Gpu2DDevice.TileGridBytes); }
+
                     // CBV 需 256B 对齐
                     this.camBufs[i] = this.CreateUploadBuffer(256L, out mp, out va);
                     this.camPtrs[i] = mp; this.camVas[i] = va;
@@ -527,8 +563,9 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
         // RootParameter[1]: SRV t0 (Sprites StructuredBuffer)
         // RootParameter[2]: SRV t1 (Lights StructuredBuffer)
         // RootParameter[3]: DescriptorTable SRV t2 (Atlas Texture2D)
+        // RootParameter[4]: SRV t3 (TileMasks StructuredBuffer)
         nint range = NativeMemory.Alloc(20);
-        nint param = NativeMemory.Alloc(128);
+        nint param = NativeMemory.Alloc(160);
         nint smp = NativeMemory.Alloc(56);
         nint rsDesc = NativeMemory.Alloc(40);
         nint sigBlob = NativeMemory.Alloc(8);
@@ -537,7 +574,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
             NativeMemory.Fill(range, 0, 20);
             Marshal.WriteInt32(range, 0, 0); Marshal.WriteInt32(range, 4, 1); Marshal.WriteInt32(range, 8, 2); // t2
 
-            NativeMemory.Fill(param, 0, 128);
+            NativeMemory.Fill(param, 0, 160);
             // [0] CBV b0
             Marshal.WriteInt32(param, 0, 2); Marshal.WriteInt32(param, 8, 0); Marshal.WriteInt32(param, 24, 0);
             // [1] SRV t0
@@ -546,6 +583,8 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
             Marshal.WriteInt32(param, 64, 3); Marshal.WriteInt32(param, 72, 1); Marshal.WriteInt32(param, 88, 5);
             // [3] Table t2
             Marshal.WriteInt32(param, 96, 0); Marshal.WriteInt32(param, 104, 1); Marshal.WriteIntPtr(param, 112, range); Marshal.WriteInt32(param, 120, 5);
+            // [4] SRV t3 (TileMasks)
+            Marshal.WriteInt32(param, 128, 3); Marshal.WriteInt32(param, 136, 3); Marshal.WriteInt32(param, 152, 5);
 
             NativeMemory.Fill(smp, 0, 56);
             Marshal.WriteInt32(smp, 0, 0x15); Marshal.WriteInt32(smp, 4, 3); Marshal.WriteInt32(smp, 8, 3); Marshal.WriteInt32(smp, 12, 3);
@@ -553,7 +592,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
             Marshal.WriteInt32(smp, 40, 0); Marshal.WriteInt32(smp, 48, 5);
 
             NativeMemory.Fill(rsDesc, 0, 40);
-            Marshal.WriteInt32(rsDesc, 0, 4);
+            Marshal.WriteInt32(rsDesc, 0, 5);
             Marshal.WriteIntPtr(rsDesc, 8, param);
             Marshal.WriteInt32(rsDesc, 16, 1);
             Marshal.WriteIntPtr(rsDesc, 24, smp);
@@ -653,6 +692,14 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     public bool BeginStaticLayer(int maxInstances) {
         if (!this.IsHardwareReady() || maxInstances <= 0) { return false; }
         this.staticCount = 0;
+        this.staticChunkCount = 0;
+        int maxChunks = (maxInstances + D3D12Gpu2DDevice.StaticChunkSize - 1) / D3D12Gpu2DDevice.StaticChunkSize;
+        if (this.staticChunkMinX.Length < maxChunks) {
+            this.staticChunkMinX = new float[maxChunks];
+            this.staticChunkMinY = new float[maxChunks];
+            this.staticChunkMaxX = new float[maxChunks];
+            this.staticChunkMaxY = new float[maxChunks];
+        }
         if (this.staticBuf != (nint)0 && this.staticCap >= maxInstances) { return this.staticPtr != (nint)0; }
         this.Flush();
         D3D12Gpu2DDevice.ComRelease(this.staticBuf); this.staticBuf = (nint)0; this.staticPtr = (nint)0; this.staticVa = 0L; this.staticCap = 0;
@@ -665,9 +712,26 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     public void PushStatic(float x, float y, float w, float h, float u0, float v0, float u1, float v1,
                            float rotCos, float rotSin, float depthZ, uint colorRgba, uint flags, float elevation, float param) {
         if (this.staticCount >= this.staticCap || this.staticPtr == (nint)0) { return; }
-        D3D12Gpu2DDevice.WriteInstance64(this.staticPtr + (nint)((long)this.staticCount * 64L),
+        int idx = this.staticCount;
+        D3D12Gpu2DDevice.WriteInstance64(this.staticPtr + (nint)((long)idx * 64L),
             x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
-        this.staticCount = this.staticCount + 1;
+        int ci = idx >> 8;
+        float pad = (w + h) * 0.5f;
+        float cx = x + w * 0.5f;
+        float cy = y + h * 0.5f - elevation;
+        float x0 = cx - pad; float x1 = cx + pad;
+        float y0 = cy - pad; float y1 = cy + pad;
+        if ((idx & 255) == 0) {
+            this.staticChunkMinX[ci] = x0; this.staticChunkMaxX[ci] = x1;
+            this.staticChunkMinY[ci] = y0; this.staticChunkMaxY[ci] = y1;
+            this.staticChunkCount = ci + 1;
+        } else {
+            if (x0 < this.staticChunkMinX[ci]) { this.staticChunkMinX[ci] = x0; }
+            if (x1 > this.staticChunkMaxX[ci]) { this.staticChunkMaxX[ci] = x1; }
+            if (y0 < this.staticChunkMinY[ci]) { this.staticChunkMinY[ci] = y0; }
+            if (y1 > this.staticChunkMaxY[ci]) { this.staticChunkMaxY[ci] = y1; }
+        }
+        this.staticCount = idx + 1;
     }
 
     public void EndStaticLayer() { }
@@ -740,6 +804,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
         this.frameH = heightPx > 0 ? heightPx : 1;
         this.activeCam = camera;
         this.solidCount = 0; this.opaqueCount = 0; this.alphaCount = 0; this.addCount = 0; this.lightCount = 0;
+        this.tileGridReady = false;
         int slot = this.frameSlot;
         this.activeSlot = slot;
         this.frameSlot = (slot + 1) % D3D12Gpu2DDevice.FrameSlots;
@@ -752,6 +817,31 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
         this.curAddPtr = this.addPtrs[slot]; this.curAddCap = this.addCaps[slot];
         this.curLightPtr = this.lightPtrs[slot];
         this.EnsureTargets(this.frameW, this.frameH);
+    }
+
+    public bool TryAcquireFrameBuffers(
+        out nint solidPtr, out int solidCap,
+        out nint opaquePtr, out int opaqueCap,
+        out nint alphaPtr, out int alphaCap,
+        out nint addPtr, out int addCap,
+        out nint lightPtr, out int lightCap,
+        out nint tileGridPtr) {
+        solidPtr = this.curSolidPtr; solidCap = this.curSolidCap;
+        opaquePtr = this.curOpaquePtr; opaqueCap = this.curOpaqueCap;
+        alphaPtr = this.curAlphaPtr; alphaCap = this.curAlphaCap;
+        addPtr = this.curAddPtr; addCap = this.curAddCap;
+        lightPtr = this.curLightPtr; lightCap = D3D12Gpu2DDevice.MaxLights;
+        tileGridPtr = this.tileGridPtrs[this.activeSlot];
+        return this.IsHardwareReady() && solidPtr != (nint)0 && opaquePtr != (nint)0;
+    }
+
+    public void CommitFrameCounts(int solidCount, int opaqueCount, int alphaCount, int addCount, int lightCount) {
+        this.solidCount = solidCount;
+        this.opaqueCount = opaqueCount;
+        this.alphaCount = alphaCount;
+        this.addCount = addCount;
+        this.lightCount = lightCount;
+        this.tileGridReady = true;
     }
 
     public void PushOpaque(float x, float y, float w, float h, float u0, float v0, float u1, float v1,
@@ -800,18 +890,22 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
         int slot = this.activeSlot;
         int draws = 0;
         int statInst = (this.staticEnabled && this.staticBuf != (nint)0) ? this.staticCount : 0;
+        int visibleStatInst = 0;
         if (!this.PipelineReady() || this.cmdAllocs[slot] == (nint)0 || this.rtvHeap == (nint)0 || this.dsvHeap == (nint)0) {
             this.stats.DrawCalls = 0;
             return;
         }
         nint camPtr = this.camPtrs[slot];
         Gpu2DCamera? cam = this.activeCam;
+        float camX = cam != null ? cam.X : 0.0f;
+        float camY = cam != null ? cam.Y : 0.0f;
+        float zoom = (cam != null && cam.Zoom > 0.001f) ? cam.Zoom : 1.0f;
+        float fw = (float)this.frameW; float fh = (float)this.frameH;
         if (camPtr != (nint)0) {
-            float fw = (float)this.frameW; float fh = (float)this.frameH;
-            Vector128.Store(camPtr, Vector128.Create(cam != null ? cam.X : 0.0f, cam != null ? cam.Y : 0.0f, (cam != null && cam.Zoom > 0.001f) ? cam.Zoom : 1.0f, cam != null ? cam.TimeSec : 0.0f));
+            Vector128.Store(camPtr, Vector128.Create(camX, camY, zoom, cam != null ? cam.TimeSec : 0.0f));
             Vector128.Store(camPtr + (nint)16, Vector128.Create(fw, fh, 2.0f / fw, 2.0f / fh));
             Vector128.Store(camPtr + (nint)32, Vector128.Create(cam != null ? cam.AmbientR : 1.0f, cam != null ? cam.AmbientG : 1.0f, cam != null ? cam.AmbientB : 1.0f, (float)this.lightCount));
-            Vector128.Store(camPtr + (nint)48, Vector128.Create(cam != null ? (float)cam.Projection : 0.0f, 0.0f, 0.0f, 0.0f));
+            Vector128.Store(camPtr + (nint)48, Vector128.Create(cam != null ? (float)cam.Projection : 0.0f, 16.0f / fw, 9.0f / fh, this.tileGridReady ? 1.0f : 0.0f));
         }
 
         nint alloc = this.cmdAllocs[slot];
@@ -865,6 +959,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
                 if (fnSetTopo != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetTopo, this.cmdList, 4); }
                 if (fnSetCbv != (nint)0 && this.camVas[slot] != 0L) { NativeMemory.InvokeWithCC<int>("c", fnSetCbv, this.cmdList, 0, this.camVas[slot]); }
                 if (fnSetSrv != (nint)0 && this.lightVas[slot] != 0L) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 2, this.lightVas[slot]); }
+                if (fnSetSrv != (nint)0 && this.tileGridVas[slot] != 0L) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 4, this.tileGridVas[slot]); }
                 if (this.srvHeap != (nint)0 && fnSetHeaps != (nint)0 && fnSetTable != (nint)0) {
                     Marshal.WriteIntPtr(listArr, 0, this.srvHeap);
                     NativeMemory.InvokeWithCC<int>("c", fnSetHeaps, this.cmdList, 1, listArr);
@@ -881,9 +976,38 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
                 if (statInst > 0 || this.opaqueCount > 0) {
                     if (fnSetPso != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetPso, this.cmdList, this.psoOpaque); }
                     if (statInst > 0) {
-                        if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.staticVa); }
-                        NativeMemory.InvokeWithCC<int>("c", fnDraw, this.cmdList, 6, statInst, 0, 0);
-                        draws = draws + 1;
+                        float invZoom = 1.0f / zoom;
+                        float vMinX = camX - 4.0f * invZoom;
+                        float vMinY = camY - 4.0f * invZoom;
+                        float vMaxX = camX + (fw + 4.0f) * invZoom;
+                        float vMaxY = camY + (fh + 4.0f) * invZoom;
+                        int runStart = -1;
+                        int runEnd = 0;
+                        for (int ci = 0; ci < this.staticChunkCount; ci = ci + 1) {
+                            bool vis = !(this.staticChunkMaxX[ci] < vMinX || this.staticChunkMinX[ci] > vMaxX
+                                      || this.staticChunkMaxY[ci] < vMinY || this.staticChunkMinY[ci] > vMaxY);
+                            if (vis) {
+                                int s = ci << 8;
+                                int e = s + D3D12Gpu2DDevice.StaticChunkSize;
+                                if (e > statInst) { e = statInst; }
+                                if (runStart < 0) { runStart = s; }
+                                runEnd = e;
+                            } else if (runStart >= 0) {
+                                int cnt = runEnd - runStart;
+                                if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.staticVa + (long)runStart * 64L); }
+                                NativeMemory.InvokeWithCC<int>("c", fnDraw, this.cmdList, 6, cnt, 0, 0);
+                                visibleStatInst = visibleStatInst + cnt;
+                                draws = draws + 1;
+                                runStart = -1;
+                            }
+                        }
+                        if (runStart >= 0) {
+                            int cnt = runEnd - runStart;
+                            if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.staticVa + (long)runStart * 64L); }
+                            NativeMemory.InvokeWithCC<int>("c", fnDraw, this.cmdList, 6, cnt, 0, 0);
+                            visibleStatInst = visibleStatInst + cnt;
+                            draws = draws + 1;
+                        }
                     }
                     if (this.opaqueCount > 0) {
                         if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.opaqueVas[slot]); }
@@ -926,7 +1050,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
         this.stats.BackendName = this.BackendName();
         this.stats.HardwareReady = true;
         this.stats.DrawCalls = draws;
-        this.stats.StaticInstances = statInst;
+        this.stats.StaticInstances = visibleStatInst;
         this.stats.OpaqueInstances = this.solidCount + this.opaqueCount;
         this.stats.AlphaInstances = this.alphaCount;
         this.stats.AdditiveInstances = this.addCount;
@@ -950,6 +1074,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
             D3D12Gpu2DDevice.ComRelease(this.alphaBufs[i]); this.alphaBufs[i] = (nint)0;
             D3D12Gpu2DDevice.ComRelease(this.addBufs[i]); this.addBufs[i] = (nint)0;
             D3D12Gpu2DDevice.ComRelease(this.lightBufs[i]); this.lightBufs[i] = (nint)0;
+            D3D12Gpu2DDevice.ComRelease(this.tileGridBufs[i]); this.tileGridBufs[i] = (nint)0;
             D3D12Gpu2DDevice.ComRelease(this.camBufs[i]); this.camBufs[i] = (nint)0;
             D3D12Gpu2DDevice.ComRelease(this.cmdAllocs[i]); this.cmdAllocs[i] = (nint)0;
         }

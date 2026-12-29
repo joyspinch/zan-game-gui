@@ -14,6 +14,8 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
     private const int FrameSlots = 3;
     private const int InstanceBytes = 64;
     private const int MaxLights = 256;
+    private const int StaticChunkSize = 256;
+    private const int TileGridBytes = 4608;
     private const int InitialCapOpaque = 65536;
     private const int InitialCapAlpha = 16384;
     private const int InitialCapAdditive = 16384;
@@ -54,17 +56,27 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
     private nint[] lightMems = new nint[3];
     private nint[] lightPtrs = new nint[3];
 
+    private nint[] tileGridBufs = new nint[3];
+    private nint[] tileGridMems = new nint[3];
+    private nint[] tileGridPtrs = new nint[3];
+
     private nint[] camBufs = new nint[3];
     private nint[] camMems = new nint[3];
     private nint[] camPtrs = new nint[3];
 
-    // 常驻静态层
+    // 常驻静态层（256-instance 空间分块 AABB）
     private nint staticBuf;
     private nint staticMem;
     private nint staticPtr;
     private int staticCap;
     private int staticCount;
+    private int staticChunkCount;
+    private float[] staticChunkMinX = new float[0];
+    private float[] staticChunkMinY = new float[0];
+    private float[] staticChunkMaxX = new float[0];
+    private float[] staticChunkMaxY = new float[0];
     private bool staticEnabled = true;
+    private bool tileGridReady;
 
     // 管线与同步函数指针
     private nint fnDestroyInstance;
@@ -154,6 +166,7 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
             + "layout(std430, binding = 2) readonly buffer Lights { LightIn lights[]; };\n"
             + "layout(std140, binding = 1) uniform CamUniform { vec4 camPosZoom; vec4 viewport; vec4 ambientLights; vec4 projParams; };\n"
             + "layout(binding = 3) uniform sampler2D atlasTex;\n"
+            + "layout(std430, binding = 4) readonly buffer TileMasks { uint tileMasks[]; };\n"
             + "layout(location = 0) in vec2 uv; layout(location = 1) in vec2 localUv; layout(location = 2) in vec2 worldPos;\n"
             + "layout(location = 3) in vec4 color; layout(location = 4) in float elevation; layout(location = 5) in float param;\n"
             + "layout(location = 6) flat in uint flags;\n"
@@ -169,11 +182,31 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
             + "    if ((flags & 128u) == 0u) {\n"
             + "        int lc = int(ambientLights.w);\n"
             + "        vec3 lit = ambientLights.xyz;\n"
-            + "        for (int i = 0; i < lc; i++) {\n"
-            + "            LightIn L = lights[i];\n"
-            + "            vec2 dxy = worldPos - L.posRadInt.xy; float dz = elevation - L.colHeight.w;\n"
-            + "            float att = clamp(1.0 - (dot(dxy, dxy) + dz * dz) * L.posRadInt.z, 0.0, 1.0);\n"
-            + "            lit += L.colHeight.xyz * (att * att * L.posRadInt.w);\n"
+            + "        if (lc > 0) {\n"
+            + "            if (projParams.w > 0.5) {\n"
+            + "                int tx = clamp(int(gl_FragCoord.x * projParams.y), 0, 15);\n"
+            + "                int ty = clamp(int(gl_FragCoord.y * projParams.z), 0, 8);\n"
+            + "                int tileBase = (ty * 16 + tx) * 8;\n"
+            + "                int words = (lc + 31) >> 5;\n"
+            + "                for (int w = 0; w < words; w++) {\n"
+            + "                    uint m = tileMasks[tileBase + w];\n"
+            + "                    while (m != 0u) {\n"
+            + "                        uint bit = uint(findLSB(m));\n"
+            + "                        m &= m - 1u;\n"
+            + "                        LightIn L = lights[(w << 5) + int(bit)];\n"
+            + "                        vec2 dxy = worldPos - L.posRadInt.xy; float dz = elevation - L.colHeight.w;\n"
+            + "                        float att = clamp(1.0 - (dot(dxy, dxy) + dz * dz) * L.posRadInt.z, 0.0, 1.0);\n"
+            + "                        lit += L.colHeight.xyz * (att * att * L.posRadInt.w);\n"
+            + "                    }\n"
+            + "                }\n"
+            + "            } else {\n"
+            + "                for (int i = 0; i < lc; i++) {\n"
+            + "                    LightIn L = lights[i];\n"
+            + "                    vec2 dxy = worldPos - L.posRadInt.xy; float dz = elevation - L.colHeight.w;\n"
+            + "                    float att = clamp(1.0 - (dot(dxy, dxy) + dz * dz) * L.posRadInt.z, 0.0, 1.0);\n"
+            + "                    lit += L.colHeight.xyz * (att * att * L.posRadInt.w);\n"
+            + "                }\n"
+            + "            }\n"
             + "        }\n"
             + "        col.rgb *= lit;\n"
             + "    }\n"
@@ -399,6 +432,10 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
                             this.CreateHostBuffer((long)VulkanGpu2DDevice.MaxLights * 32L, 0x20, out b, out m, out p);
                             this.lightBufs[i] = b; this.lightMems[i] = m; this.lightPtrs[i] = p;
 
+                            this.CreateHostBuffer((long)VulkanGpu2DDevice.TileGridBytes, 0x20, out b, out m, out p);
+                            this.tileGridBufs[i] = b; this.tileGridMems[i] = m; this.tileGridPtrs[i] = p;
+                            if (p != (nint)0) { NativeMemory.Fill(p, 0, VulkanGpu2DDevice.TileGridBytes); }
+
                             this.CreateHostBuffer(64L, 0x10, out b, out m, out p); // UNIFORM_BUFFER_BIT
                             this.camBufs[i] = b; this.camMems[i] = m; this.camPtrs[i] = p;
                         }
@@ -426,6 +463,14 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
     public bool BeginStaticLayer(int maxInstances) {
         if (!this.IsHardwareReady() || maxInstances <= 0) { return false; }
         this.staticCount = 0;
+        this.staticChunkCount = 0;
+        int maxChunks = (maxInstances + VulkanGpu2DDevice.StaticChunkSize - 1) / VulkanGpu2DDevice.StaticChunkSize;
+        if (this.staticChunkMinX.Length < maxChunks) {
+            this.staticChunkMinX = new float[maxChunks];
+            this.staticChunkMinY = new float[maxChunks];
+            this.staticChunkMaxX = new float[maxChunks];
+            this.staticChunkMaxY = new float[maxChunks];
+        }
         if (this.staticBuf != (nint)0 && this.staticCap >= maxInstances) { return this.staticPtr != (nint)0; }
         this.Flush();
         this.DestroyHostBuffer(this.staticBuf, this.staticMem, this.staticPtr);
@@ -439,9 +484,26 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
     public void PushStatic(float x, float y, float w, float h, float u0, float v0, float u1, float v1,
                            float rotCos, float rotSin, float depthZ, uint colorRgba, uint flags, float elevation, float param) {
         if (this.staticCount >= this.staticCap || this.staticPtr == (nint)0) { return; }
-        VulkanGpu2DDevice.WriteInstance64(this.staticPtr + (nint)((long)this.staticCount * 64L),
+        int idx = this.staticCount;
+        VulkanGpu2DDevice.WriteInstance64(this.staticPtr + (nint)((long)idx * 64L),
             x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
-        this.staticCount = this.staticCount + 1;
+        int ci = idx >> 8;
+        float pad = (w + h) * 0.5f;
+        float cx = x + w * 0.5f;
+        float cy = y + h * 0.5f - elevation;
+        float x0 = cx - pad; float x1 = cx + pad;
+        float y0 = cy - pad; float y1 = cy + pad;
+        if ((idx & 255) == 0) {
+            this.staticChunkMinX[ci] = x0; this.staticChunkMaxX[ci] = x1;
+            this.staticChunkMinY[ci] = y0; this.staticChunkMaxY[ci] = y1;
+            this.staticChunkCount = ci + 1;
+        } else {
+            if (x0 < this.staticChunkMinX[ci]) { this.staticChunkMinX[ci] = x0; }
+            if (x1 > this.staticChunkMaxX[ci]) { this.staticChunkMaxX[ci] = x1; }
+            if (y0 < this.staticChunkMinY[ci]) { this.staticChunkMinY[ci] = y0; }
+            if (y1 > this.staticChunkMaxY[ci]) { this.staticChunkMaxY[ci] = y1; }
+        }
+        this.staticCount = idx + 1;
     }
 
     public void EndStaticLayer() { }
@@ -480,6 +542,7 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
         this.frameH = heightPx > 0 ? heightPx : 1;
         this.activeCam = camera;
         this.solidCount = 0; this.opaqueCount = 0; this.alphaCount = 0; this.addCount = 0; this.lightCount = 0;
+        this.tileGridReady = false;
         int slot = this.frameSlot;
         this.activeSlot = slot;
         this.frameSlot = (slot + 1) % VulkanGpu2DDevice.FrameSlots;
@@ -490,6 +553,31 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
         this.curAlphaPtr = this.alphaPtrs[slot]; this.curAlphaCap = this.alphaCaps[slot];
         this.curAddPtr = this.addPtrs[slot]; this.curAddCap = this.addCaps[slot];
         this.curLightPtr = this.lightPtrs[slot];
+    }
+
+    public bool TryAcquireFrameBuffers(
+        out nint solidPtr, out int solidCap,
+        out nint opaquePtr, out int opaqueCap,
+        out nint alphaPtr, out int alphaCap,
+        out nint addPtr, out int addCap,
+        out nint lightPtr, out int lightCap,
+        out nint tileGridPtr) {
+        solidPtr = this.curSolidPtr; solidCap = this.curSolidCap;
+        opaquePtr = this.curOpaquePtr; opaqueCap = this.curOpaqueCap;
+        alphaPtr = this.curAlphaPtr; alphaCap = this.curAlphaCap;
+        addPtr = this.curAddPtr; addCap = this.curAddCap;
+        lightPtr = this.curLightPtr; lightCap = VulkanGpu2DDevice.MaxLights;
+        tileGridPtr = this.tileGridPtrs[this.activeSlot];
+        return this.IsHardwareReady() && solidPtr != (nint)0 && opaquePtr != (nint)0;
+    }
+
+    public void CommitFrameCounts(int solidCount, int opaqueCount, int alphaCount, int addCount, int lightCount) {
+        this.solidCount = solidCount;
+        this.opaqueCount = opaqueCount;
+        this.alphaCount = alphaCount;
+        this.addCount = addCount;
+        this.lightCount = lightCount;
+        this.tileGridReady = true;
     }
 
     public void PushOpaque(float x, float y, float w, float h, float u0, float v0, float u1, float v1,
@@ -537,16 +625,50 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
         long t0 = Stopwatch.GetMilliseconds();
         int slot = this.activeSlot;
         int statInst = (this.staticEnabled && this.staticBuf != (nint)0) ? this.staticCount : 0;
+        int visibleStatInst = 0;
+        int statDraws = 0;
         if (!this.PipelineReady()) { this.stats.DrawCalls = 0; return; }
 
         nint camPtr = this.camPtrs[slot];
         Gpu2DCamera? cam = this.activeCam;
+        float camX = cam != null ? cam.X : 0.0f;
+        float camY = cam != null ? cam.Y : 0.0f;
+        float zoom = (cam != null && cam.Zoom > 0.001f) ? cam.Zoom : 1.0f;
+        float fw = (float)this.frameW; float fh = (float)this.frameH;
         if (camPtr != (nint)0) {
-            float fw = (float)this.frameW; float fh = (float)this.frameH;
-            Vector128.Store(camPtr, Vector128.Create(cam != null ? cam.X : 0.0f, cam != null ? cam.Y : 0.0f, (cam != null && cam.Zoom > 0.001f) ? cam.Zoom : 1.0f, cam != null ? cam.TimeSec : 0.0f));
+            Vector128.Store(camPtr, Vector128.Create(camX, camY, zoom, cam != null ? cam.TimeSec : 0.0f));
             Vector128.Store(camPtr + (nint)16, Vector128.Create(fw, fh, 2.0f / fw, 2.0f / fh));
             Vector128.Store(camPtr + (nint)32, Vector128.Create(cam != null ? cam.AmbientR : 1.0f, cam != null ? cam.AmbientG : 1.0f, cam != null ? cam.AmbientB : 1.0f, (float)this.lightCount));
-            Vector128.Store(camPtr + (nint)48, Vector128.Create(cam != null ? (float)cam.Projection : 0.0f, 0.0f, 0.0f, 0.0f));
+            Vector128.Store(camPtr + (nint)48, Vector128.Create(cam != null ? (float)cam.Projection : 0.0f, 16.0f / fw, 9.0f / fh, this.tileGridReady ? 1.0f : 0.0f));
+        }
+
+        if (statInst > 0) {
+            float invZoom = 1.0f / zoom;
+            float vMinX = camX - 4.0f * invZoom;
+            float vMinY = camY - 4.0f * invZoom;
+            float vMaxX = camX + (fw + 4.0f) * invZoom;
+            float vMaxY = camY + (fh + 4.0f) * invZoom;
+            int runStart = -1;
+            int runEnd = 0;
+            for (int ci = 0; ci < this.staticChunkCount; ci = ci + 1) {
+                bool vis = !(this.staticChunkMaxX[ci] < vMinX || this.staticChunkMinX[ci] > vMaxX
+                          || this.staticChunkMaxY[ci] < vMinY || this.staticChunkMinY[ci] > vMaxY);
+                if (vis) {
+                    int s = ci << 8;
+                    int e = s + VulkanGpu2DDevice.StaticChunkSize;
+                    if (e > statInst) { e = statInst; }
+                    if (runStart < 0) { runStart = s; }
+                    runEnd = e;
+                } else if (runStart >= 0) {
+                    visibleStatInst = visibleStatInst + (runEnd - runStart);
+                    statDraws = statDraws + 1;
+                    runStart = -1;
+                }
+            }
+            if (runStart >= 0) {
+                visibleStatInst = visibleStatInst + (runEnd - runStart);
+                statDraws = statDraws + 1;
+            }
         }
 
         nint cb = this.cmdBufs[slot];
@@ -571,11 +693,11 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
             if (cbArr != (nint)0) { NativeMemory.Free(cbArr); }
         }
 
-        int draws = (this.solidCount > 0 ? 1 : 0) + (statInst > 0 ? 1 : 0) + (this.opaqueCount > 0 ? 1 : 0) + (this.alphaCount > 0 ? 1 : 0) + (this.addCount > 0 ? 1 : 0);
+        int draws = (this.solidCount > 0 ? 1 : 0) + statDraws + (this.opaqueCount > 0 ? 1 : 0) + (this.alphaCount > 0 ? 1 : 0) + (this.addCount > 0 ? 1 : 0);
         this.stats.BackendName = this.BackendName();
         this.stats.HardwareReady = true;
         this.stats.DrawCalls = draws;
-        this.stats.StaticInstances = statInst;
+        this.stats.StaticInstances = visibleStatInst;
         this.stats.OpaqueInstances = this.solidCount + this.opaqueCount;
         this.stats.AlphaInstances = this.alphaCount;
         this.stats.AdditiveInstances = this.addCount;
@@ -603,6 +725,7 @@ public class VulkanGpu2DDevice : IGpu2DDevice {
             this.DestroyHostBuffer(this.alphaBufs[i], this.alphaMems[i], this.alphaPtrs[i]);
             this.DestroyHostBuffer(this.addBufs[i], this.addMems[i], this.addPtrs[i]);
             this.DestroyHostBuffer(this.lightBufs[i], this.lightMems[i], this.lightPtrs[i]);
+            this.DestroyHostBuffer(this.tileGridBufs[i], this.tileGridMems[i], this.tileGridPtrs[i]);
             this.DestroyHostBuffer(this.camBufs[i], this.camMems[i], this.camPtrs[i]);
             if (this.vkDevice != (nint)0 && this.frameFences[i] != (nint)0 && this.fnDestroyFence != (nint)0) {
                 NativeMemory.InvokeWithCC<int>("c", this.fnDestroyFence, this.vkDevice, this.frameFences[i], (nint)0);
