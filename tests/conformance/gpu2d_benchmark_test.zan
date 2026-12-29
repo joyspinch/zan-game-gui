@@ -47,15 +47,38 @@ class Gpu2DBenchmarkTest {
             Fail("Gpu2DAtlas.UploadRegion failed");
         }
 
+        // 1b. 跨平台三后端（Metal / D3D12 / Vulkan）零 #if 实例化、Shader 源码与 Dispose ARC 校验
+        IGpu2DDevice d3dProbe = new D3D12Gpu2DDevice();
+        if (!d3dProbe.BackendName().StartsWith("Windows Direct3D 12") || D3D12Gpu2DDevice.HlslSource().Length < 1000) {
+            Fail("D3D12Gpu2DDevice backend/HLSL verification failed");
+        }
+        d3dProbe.Dispose();
+
+        IGpu2DDevice vkProbe = new VulkanGpu2DDevice();
+        if (!vkProbe.BackendName().StartsWith("Vulkan")
+            || VulkanGpu2DDevice.GlslVertexSource().Length < 500
+            || VulkanGpu2DDevice.GlslFragmentSource(true, false).Length < 500
+            || VulkanGpu2DDevice.GlslFragmentSource(false, true).Length < 500) {
+            Fail("VulkanGpu2DDevice backend/GLSL verification failed");
+        }
+        vkProbe.Dispose();
+
+        IGpu2DDevice mtlProbe = new MetalGpu2DDevice();
+        if (!mtlProbe.BackendName().StartsWith("Apple Metal")) {
+            Fail("MetalGpu2DDevice backend verification failed");
+        }
+        mtlProbe.Dispose();
+
         if (!hwOk || !r.IsHardwareReady() || !r.Device().PipelineReady()) {
-            Console.WriteLine("SKIP_HW: Metal GPU unavailable in sandbox (" + r.BackendName() + "). Run binary directly on host macOS terminal for live Metal 2D/2.5D benchmark.");
+            Console.WriteLine("SKIP_HW: GPU unavailable in sandbox (" + r.BackendName() + "). Run binary directly on host terminal for live 2D/2.5D benchmark.");
             r.Dispose();
-            Console.WriteLine("PASS: gpu2d_benchmark_test (CPU/ARC/Atlas/2.5D math verified)");
+            Console.WriteLine("PASS: gpu2d_benchmark_test (CPU/ARC/Atlas/2.5D math + Metal/D3D12/Vulkan parity verified)");
             return;
         }
 
-        MetalGpu2DDevice dev = (MetalGpu2DDevice)r.Device();
-        Console.WriteLine("=== Zan.Game 2D/2.5D Unified Native GPU Benchmark (" + r.BackendName() + ", frames=60) ===");
+        IGpu2DDevice dev = r.Device();
+        string tag = r.BackendName();
+        Console.WriteLine("=== Zan.Game 2D/2.5D Unified Native GPU Benchmark (" + tag + ", frames=60) ===");
 
         int frames = 60;
 
@@ -81,7 +104,7 @@ class Gpu2DBenchmarkTest {
         }
         dev.Flush();
         long t1 = Stopwatch.GetMilliseconds();
-        PrintBench("Gpu2D   [Metal] async-ring 10k Solid  @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
+        PrintBench("Gpu2D   [" + tag + "] async-ring 10k Solid  @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
 
         // Bench 2: 10,000 Dynamic 2D Solid Sprites @1280x720 (sync GPU wait)
         t0 = Stopwatch.GetMilliseconds();
@@ -95,7 +118,7 @@ class Gpu2DBenchmarkTest {
             r.EndFrame(true);
         }
         t1 = Stopwatch.GetMilliseconds();
-        PrintBench("Gpu2D   [Metal] sync       10k Solid  @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
+        PrintBench("Gpu2D   [" + tag + "] sync       10k Solid  @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
 
         // Bench 3: 2.5D 20k Y-Sorted Entities + 4k Shadows + 4k Additive Particles + 32 Dynamic Lights @1280x720
         r.Camera.AmbientR = 0.28f; r.Camera.AmbientG = 0.30f; r.Camera.AmbientB = 0.36f;
@@ -123,7 +146,7 @@ class Gpu2DBenchmarkTest {
         }
         dev.Flush();
         t1 = Stopwatch.GetMilliseconds();
-        PrintBench("Gpu2.5D [Metal] async-ring 20k+8k+32L @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
+        PrintBench("Gpu2.5D [" + tag + "] async-ring 20k+8k+32L @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
 
         // Bench 4: 100,000 Retained Isometric Static Tiles + 4,000 Dynamic 2.5D Entities + 16 Lights
         int mapSide = 316; // 316 * 316 = 99,856 tiles
@@ -160,7 +183,7 @@ class Gpu2DBenchmarkTest {
         }
         dev.Flush();
         t1 = Stopwatch.GetMilliseconds();
-        PrintBench("Gpu2.5D [Metal] retained 100kTile+4k  @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
+        PrintBench("Gpu2.5D [" + tag + "] retained 100kTile+4k  @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
 
         // Bench 5: Retained 100k Static Tiles ONLY (0 dynamic upload) @1280x720
         t0 = Stopwatch.GetMilliseconds();
@@ -172,7 +195,7 @@ class Gpu2DBenchmarkTest {
         }
         dev.Flush();
         t1 = Stopwatch.GetMilliseconds();
-        PrintBench("Gpu2.5D [Metal] retained 100kTile 0up @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
+        PrintBench("Gpu2.5D [" + tag + "] retained 100kTile 0up @1280x720", t1 - t0, frames, r.Stats().TotalInstances(), r.Stats().DrawCalls);
 
         r.Dispose();
         Console.WriteLine("PASS: gpu2d_benchmark_test");

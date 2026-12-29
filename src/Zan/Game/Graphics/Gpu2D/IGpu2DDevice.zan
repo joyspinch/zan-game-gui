@@ -48,6 +48,7 @@ public interface IGpu2DDevice {
 
     // 提交 GPU（waitGpu=false 走三缓冲异步环，waitGpu=true 同步等待 GPU 完成）
     void EndFrame(bool waitGpu);
+    void Flush();
 
     Gpu2DStats Stats();
     void Dispose();

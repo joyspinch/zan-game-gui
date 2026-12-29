@@ -1,0 +1,34 @@
+namespace Zan.Game.Graphics.Gpu2D;
+
+// 跨平台零 #if 2D/2.5D 原生 GPU 后端工厂：
+// 按运行环境自动探测并选择 Apple Metal (macOS/iOS) -> Direct3D 12 (Windows) -> Vulkan (Linux/Android/OHOS)。
+public static class Gpu2DFactory {
+    public static IGpu2DDevice CreateDevice() {
+        MetalGpu2DDevice metal = new MetalGpu2DDevice();
+        if (metal.Init()) { return metal; }
+        metal.Dispose();
+
+        D3D12Gpu2DDevice d3d = new D3D12Gpu2DDevice();
+        if (d3d.Init()) { return d3d; }
+        d3d.Dispose();
+
+        VulkanGpu2DDevice vk = new VulkanGpu2DDevice();
+        vk.Init();
+        return vk;
+    }
+
+    public static IGpu2DDevice? TryCreateHardwareDevice() {
+        MetalGpu2DDevice metal = new MetalGpu2DDevice();
+        if (metal.Init() && metal.PipelineReady()) { return metal; }
+        metal.Dispose();
+
+        D3D12Gpu2DDevice d3d = new D3D12Gpu2DDevice();
+        if (d3d.Init() && d3d.PipelineReady()) { return d3d; }
+        d3d.Dispose();
+
+        VulkanGpu2DDevice vk = new VulkanGpu2DDevice();
+        if (vk.Init() && vk.PipelineReady()) { return vk; }
+        vk.Dispose();
+        return null;
+    }
+}

@@ -16,7 +16,7 @@ public class Renderer2D {
             this.device = customDevice;
             this.ownsDevice = false;
         } else {
-            this.device = new MetalGpu2DDevice();
+            this.device = Gpu2DFactory.CreateDevice();
             this.ownsDevice = true;
         }
         this.atlas = new Gpu2DAtlas(atlasSize);
@@ -28,6 +28,10 @@ public class Renderer2D {
             this.device.SyncAtlas(this.atlas);
         }
         return ok;
+    }
+
+    public void Flush() {
+        this.device.Flush();
     }
 
     public IGpu2DDevice Device() { return this.device; }
