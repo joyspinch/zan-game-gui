@@ -1,0 +1,1043 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+// macOS Apple Metal 2D / 2.5D 统一原生硬件渲染设备（零外部依赖、纯运行时 dlopen）：
+// - 三缓冲环形显存（FrameSlots=3）+ 3 槽在途 CommandBuffer 追踪，CPU 编码与 GPU 光栅完全流水线重叠
+// - 64B 缓存行对齐实例流，SIMD Vector128 直写 MTLBuffer.contents（零中间数组、零每帧堆分配、零 memcpy）
+// - 硬件 Depth32Float Z-Buffer（2.5D 建筑/角色/地形零 CPU 排序直接硬件遮挡）
+// - 三管线合一（Opaque/Cutout 写深度、Alpha 混合、Additive 粒子发光）+ 单 Pass 最多 256 盏 2D/2.5D 动态点光源
+// - 常驻静态层（10w+ 瓦片地图一次上传 GPU，每帧 0 字节 CPU 上传 + 顶点级视锥剔除 + 1 DrawCall）
+// - 同时支持真实 NSWindow CAMetalLayer 上屏与真实硬件离屏 RenderTarget（BGRA8 + Depth32Float）压测/合成
+public class MetalGpu2DDevice : IGpu2DDevice {
+    private const int FrameSlots = 3;
+    private const int InstanceBytes = 64;
+    private const int MaxLights = 256;
+    private const int InitialCapOpaque = 65536;
+    private const int InitialCapAlpha = 16384;
+    private const int InitialCapAdditive = 16384;
+
+    private bool initialized;
+    private nint mtlDevice;
+    private nint cmdQueue;
+    private nint mtlLibrary;
+    private nint fnVert;
+    private nint fnFragSolid;
+    private nint fnFragOpaque;
+    private nint fnFragBlend;
+    private nint psoSolid;
+    private nint psoOpaque;
+    private nint psoAlpha;
+    private nint psoAdditive;
+    private nint dsWrite;
+    private nint dsReadOnly;
+
+    // 三缓冲动态环形缓冲与直写映射指针
+    private nint[] solidBufs = new nint[3];
+    private nint[] solidPtrs = new nint[3];
+    private int[] solidCaps = new int[3];
+
+    private nint[] opaqueBufs = new nint[3];
+    private nint[] opaquePtrs = new nint[3];
+    private int[] opaqueCaps = new int[3];
+
+    private nint[] alphaBufs = new nint[3];
+    private nint[] alphaPtrs = new nint[3];
+    private int[] alphaCaps = new int[3];
+
+    private nint[] addBufs = new nint[3];
+    private nint[] addPtrs = new nint[3];
+    private int[] addCaps = new int[3];
+
+    private nint[] lightBufs = new nint[3];
+    private nint[] lightPtrs = new nint[3];
+    private nint[] camBufs = new nint[3];
+    private nint[] camPtrs = new nint[3];
+    private nint[] inFlightCmds = new nint[3];
+
+    // 常驻静态层（瓦片地图/背景建筑一次上传，每帧零拷贝）
+    private nint staticBuf;
+    private nint staticPtr;
+    private int staticCap;
+    private int staticCount;
+    private bool staticEnabled = true;
+
+    // 纹理图集与离屏硬件 RenderTarget
+    private nint atlasTex;
+    private int atlasSize;
+    private int uploadedAtlasVer = -1;
+    private nint regionScratch;
+    private nint offColorTex;
+    private nint offDepthTex;
+    private int rtW;
+    private int rtH;
+
+    // 窗口 CAMetalLayer 缓存
+    private Dictionary<nint, nint> windowLayers = new Dictionary<nint, nint>();
+    private Dictionary<nint, long> windowSizes = new Dictionary<nint, long>();
+    private nint activeLayer;
+
+    // 当前帧状态
+    private int frameSlot;
+    private int activeSlot;
+    private int frameW;
+    private int frameH;
+    private Gpu2DCamera? activeCam;
+    private int solidCount;
+    private int opaqueCount;
+    private int alphaCount;
+    private int addCount;
+    private int lightCount;
+    private nint curSolidPtr;
+    private int curSolidCap;
+    private nint curOpaquePtr;
+    private int curOpaqueCap;
+    private nint curAlphaPtr;
+    private int curAlphaCap;
+    private nint curAddPtr;
+    private int curAddCap;
+    private nint curLightPtr;
+    private Gpu2DStats stats = new Gpu2DStats();
+
+    // ObjC / Metal 函数指针与热路径 Selector 缓存
+    private nint fnCreateDevice;
+    private nint fnGetClass;
+    private nint fnSelReg;
+    private nint fnMsgSend;
+    private nint fnPoolPush;
+    private nint fnPoolPop;
+
+    private nint clsRenderPassDesc;
+    private nint clsTexDesc;
+    private nint selRetain;
+    private nint selRelease;
+    private nint selNewBuffer;
+    private nint selContents;
+    private nint selCommandBuffer;
+    private nint selNextDrawable;
+    private nint selTexture;
+    private nint selRenderPassDescriptor;
+    private nint selColorAttachments;
+    private nint selDepthAttachment;
+    private nint selObjectAtIndexedSubscript;
+    private nint selSetTexture;
+    private nint selSetLoadAction;
+    private nint selSetStoreAction;
+    private nint selSetClearColor;
+    private nint selSetClearDepth;
+    private nint selRenderCommandEncoder;
+    private nint selSetRenderPipelineState;
+    private nint selSetDepthStencilState;
+    private nint selSetVertexBuffer;
+    private nint selSetFragmentBuffer;
+    private nint selSetFragmentTexture;
+    private nint selDrawPrimitives;
+    private nint selEndEncoding;
+    private nint selPresentDrawable;
+    private nint selCommit;
+    private nint selWaitUntilCompleted;
+    private nint selSetDrawableSize;
+    private nint selReplaceRegion;
+    private nint selTex2dDesc;
+    private nint selSetUsage;
+    private nint selSetStorageMode;
+    private nint selNewTex;
+
+    private static string MslSource() {
+        return "#include <metal_stdlib>\n"
+            + "using namespace metal;\n"
+            + "struct SpriteIn {\n"
+            + "    float4 rect;\n"        // x, y, w, h
+            + "    float4 uv;\n"          // u0, v0, u1, v1
+            + "    float4 xform;\n"       // rotCos, rotSin, depthZ, elevation
+            + "    uint color;\n"
+            + "    uint flags;\n"
+            + "    float param;\n"
+            + "    float pad;\n"
+            + "};\n"
+            + "struct LightIn {\n"
+            + "    float4 posRadInt;\n"   // x, y, radius, intensity
+            + "    float4 colHeight;\n"   // r, g, b, heightZ
+            + "};\n"
+            + "struct CamUniform {\n"
+            + "    float4 camPosZoom;\n"  // camX, camY, zoom, timeSec
+            + "    float4 viewport;\n"    // width, height, invHalfW, invHalfH
+            + "    float4 ambientLights;\n" // ambR, ambG, ambB, lightCount
+            + "    float4 projParams;\n"  // projMode, 0, 0, 0
+            + "};\n"
+            + "struct VertOut {\n"
+            + "    float4 pos [[position]];\n"
+            + "    float2 uv;\n"
+            + "    float2 localUv;\n"
+            + "    float2 worldPos;\n"
+            + "    float4 color;\n"
+            + "    float elevation;\n"
+            + "    float param;\n"
+            + "    uint flags [[flat]];\n"
+            + "};\n"
+            + "static inline float4 unpackRgba(uint c) {\n"
+            + "    return float4(float(c & 0xFFu), float((c >> 8) & 0xFFu), float((c >> 16) & 0xFFu), float((c >> 24) & 0xFFu)) * (1.0 / 255.0);\n"
+            + "}\n"
+            + "vertex VertOut vs_sprite2d(uint vid [[vertex_id]], uint iid [[instance_id]],\n"
+            + "    const device SpriteIn* sprites [[buffer(0)]],\n"
+            + "    constant CamUniform& cam [[buffer(1)]]) {\n"
+            + "    const float2 corners[6] = {\n"
+            + "        float2(0.0, 0.0), float2(1.0, 0.0), float2(0.0, 1.0),\n"
+            + "        float2(1.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)\n"
+            + "    };\n"
+            + "    SpriteIn s = sprites[iid];\n"
+            + "    float2 c = corners[vid];\n"
+            + "    float2 halfSz = s.rect.zw * 0.5;\n"
+            + "    float2 local = (c - 0.5) * s.rect.zw;\n"
+            + "    float2 rot = float2(local.x * s.xform.x - local.y * s.xform.y,\n"
+            + "                        local.x * s.xform.y + local.y * s.xform.x);\n"
+            + "    float2 center = s.rect.xy + halfSz;\n"
+            + "    float2 wp = center + rot;\n"
+            + "    // 2.5D 抬升高度：仅上移屏幕 Y，不改变世界地面深度 depthZ\n"
+            + "    float2 sp = (wp - cam.camPosZoom.xy) * cam.camPosZoom.z;\n"
+            + "    sp.y -= s.xform.w * cam.camPosZoom.z;\n"
+            + "    // 顶点级快速视锥剔除：完全在屏幕外的静态/动态精灵直接折叠到裁剪外\n"
+            + "    float maxR = (halfSz.x + halfSz.y) * cam.camPosZoom.z + 2.0;\n"
+            + "    float2 csp = (center - cam.camPosZoom.xy) * cam.camPosZoom.z;\n"
+            + "    csp.y -= s.xform.w * cam.camPosZoom.z;\n"
+            + "    VertOut o;\n"
+            + "    if (csp.x + maxR < 0.0 || csp.x - maxR > cam.viewport.x || csp.y + maxR < 0.0 || csp.y - maxR > cam.viewport.y) {\n"
+            + "        o.pos = float4(2.0, 2.0, 2.0, 1.0);\n"
+            + "        o.uv = float2(0.0); o.localUv = float2(0.0); o.worldPos = float2(0.0);\n"
+            + "        o.color = float4(0.0); o.elevation = 0.0; o.param = 0.0; o.flags = 0u;\n"
+            + "        return o;\n"
+            + "    }\n"
+            + "    float ndcX = sp.x * cam.viewport.z - 1.0;\n"
+            + "    float ndcY = 1.0 - sp.y * cam.viewport.w;\n"
+            + "    float2 tc = c;\n"
+            + "    if ((s.flags & 32u) != 0u) { tc.x = 1.0 - tc.x; }\n"
+            + "    if ((s.flags & 64u) != 0u) { tc.y = 1.0 - tc.y; }\n"
+            + "    o.pos = float4(ndcX, ndcY, s.xform.z, 1.0);\n"
+            + "    o.uv = mix(s.uv.xy, s.uv.zw, tc);\n"
+            + "    o.localUv = c;\n"
+            + "    o.worldPos = wp;\n"
+            + "    o.color = unpackRgba(s.color);\n"
+            + "    o.elevation = s.xform.w;\n"
+            + "    o.param = s.param;\n"
+            + "    o.flags = s.flags;\n"
+            + "    return o;\n"
+            + "}\n"
+            + "static inline float4 evalSpriteColor(VertOut in, texture2d<float> atlasTex, const device LightIn* lights, constant CamUniform& cam, bool alphaCutout) {\n"
+            + "    uint kind = in.flags & 15u;\n"
+            + "    float4 col = in.color;\n"
+            + "    if (kind == 0u || kind == 5u) {\n"
+            + "        constexpr sampler smp(mag_filter::linear, min_filter::linear);\n"
+            + "        col *= atlasTex.sample(smp, in.uv);\n"
+            + "    } else if (kind == 2u) {\n"
+            + "        float2 p = in.localUv * 2.0 - 1.0;\n"
+            + "        float d = length(p);\n"
+            + "        col.a *= 1.0 - smoothstep(0.92, 1.0, d);\n"
+            + "    } else if (kind == 3u) {\n"
+            + "        float2 p = in.localUv * 2.0 - 1.0;\n"
+            + "        float r2 = dot(p, p);\n"
+            + "        float fall = max(0.0, 1.0 - r2);\n"
+            + "        col.a *= fall * fall;\n"
+            + "    } else if (kind == 4u) {\n"
+            + "        float2 p = abs(in.localUv * 2.0 - 1.0);\n"
+            + "        if (p.x + p.y > 1.0) { discard_fragment(); }\n"
+            + "        constexpr sampler smp(mag_filter::linear, min_filter::linear);\n"
+            + "        col *= atlasTex.sample(smp, in.uv);\n"
+            + "    } else if (kind == 6u) {\n"
+            + "        float2 p = in.localUv * 2.0 - 1.0;\n"
+            + "        float r2 = dot(p, p);\n"
+            + "        col.a *= max(0.0, 1.0 - r2);\n"
+            + "    }\n"
+            + "    if (alphaCutout) {\n"
+            + "        if (col.a < 0.45) { discard_fragment(); }\n"
+            + "        col.a = 1.0;\n"
+            + "    } else {\n"
+            + "        if (col.a <= 0.002) { discard_fragment(); }\n"
+            + "    }\n"
+            + "    if ((in.flags & 128u) == 0u) {\n"
+            + "        int lc = int(cam.ambientLights.w);\n"
+            + "        if (lc > 0) {\n"
+            + "            float3 lit = cam.ambientLights.xyz;\n"
+            + "            for (int i = 0; i < lc; i++) {\n"
+            + "                LightIn L = lights[i];\n"
+            + "                float2 dxy = in.worldPos - L.posRadInt.xy;\n"
+            + "                float dz = in.elevation - L.colHeight.w;\n"
+            + "                float dist2 = dot(dxy, dxy) + dz * dz;\n"
+            + "                float att = clamp(1.0 - dist2 * L.posRadInt.z, 0.0, 1.0);\n"
+            + "                lit += L.colHeight.xyz * (att * att * L.posRadInt.w);\n"
+            + "            }\n"
+            + "            col.rgb *= lit;\n"
+            + "        } else {\n"
+            + "            col.rgb *= cam.ambientLights.xyz;\n"
+            + "        }\n"
+            + "    }\n"
+            + "    return col;\n"
+            + "}\n"
+            + "fragment float4 fs_sprite2d_solid(VertOut in [[stage_in]],\n"
+            + "    texture2d<float> atlasTex [[texture(0)]],\n"
+            + "    const device LightIn* lights [[buffer(0)]],\n"
+            + "    constant CamUniform& cam [[buffer(1)]]) {\n"
+            + "    uint kind = in.flags & 15u;\n"
+            + "    float4 col = in.color;\n"
+            + "    if (kind == 0u || kind == 5u) {\n"
+            + "        constexpr sampler smp(mag_filter::linear, min_filter::linear);\n"
+            + "        col *= atlasTex.sample(smp, in.uv);\n"
+            + "    }\n"
+            + "    if ((in.flags & 128u) == 0u) {\n"
+            + "        int lc = int(cam.ambientLights.w);\n"
+            + "        if (lc > 0) {\n"
+            + "            float3 lit = cam.ambientLights.xyz;\n"
+            + "            for (int i = 0; i < lc; i++) {\n"
+            + "                LightIn L = lights[i];\n"
+            + "                float2 dxy = in.worldPos - L.posRadInt.xy;\n"
+            + "                float dz = in.elevation - L.colHeight.w;\n"
+            + "                float dist2 = dot(dxy, dxy) + dz * dz;\n"
+            + "                float att = clamp(1.0 - dist2 * L.posRadInt.z, 0.0, 1.0);\n"
+            + "                lit += L.colHeight.xyz * (att * att * L.posRadInt.w);\n"
+            + "            }\n"
+            + "            col.rgb *= lit;\n"
+            + "        } else {\n"
+            + "            col.rgb *= cam.ambientLights.xyz;\n"
+            + "        }\n"
+            + "    }\n"
+            + "    return float4(col.rgb, 1.0);\n"
+            + "}\n"
+            + "fragment float4 fs_sprite2d_opaque(VertOut in [[stage_in]],\n"
+            + "    texture2d<float> atlasTex [[texture(0)]],\n"
+            + "    const device LightIn* lights [[buffer(0)]],\n"
+            + "    constant CamUniform& cam [[buffer(1)]]) {\n"
+            + "    return evalSpriteColor(in, atlasTex, lights, cam, true);\n"
+            + "}\n"
+            + "fragment float4 fs_sprite2d_blend(VertOut in [[stage_in]],\n"
+            + "    texture2d<float> atlasTex [[texture(0)]],\n"
+            + "    const device LightIn* lights [[buffer(0)]],\n"
+            + "    constant CamUniform& cam [[buffer(1)]]) {\n"
+            + "    return evalSpriteColor(in, atlasTex, lights, cam, false);\n"
+            + "}\n";
+    }
+
+    private nint Sel(string name) {
+        nint p = Marshal.StringToHGlobalUtf8(name);
+        try { return NativeMemory.InvokeWithCC<nint>("c", this.fnSelReg, p); }
+        finally { Marshal.FreeHGlobal(p); }
+    }
+
+    private nint Cls(string name) {
+        nint p = Marshal.StringToHGlobalUtf8(name);
+        try { return NativeMemory.InvokeWithCC<nint>("c", this.fnGetClass, p); }
+        finally { Marshal.FreeHGlobal(p); }
+    }
+
+    private nint NsStr(string text) {
+        nint p = Marshal.StringToHGlobalUtf8(text != null ? text : "");
+        try { return NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.Cls("NSString"), this.Sel("stringWithUTF8String:"), p); }
+        finally { Marshal.FreeHGlobal(p); }
+    }
+
+    private void CacheSelectors() {
+        this.clsRenderPassDesc = this.Cls("MTLRenderPassDescriptor");
+        this.clsTexDesc = this.Cls("MTLTextureDescriptor");
+        this.selRetain = this.Sel("retain");
+        this.selRelease = this.Sel("release");
+        this.selNewBuffer = this.Sel("newBufferWithLength:options:");
+        this.selContents = this.Sel("contents");
+        this.selCommandBuffer = this.Sel("commandBuffer");
+        this.selNextDrawable = this.Sel("nextDrawable");
+        this.selTexture = this.Sel("texture");
+        this.selRenderPassDescriptor = this.Sel("renderPassDescriptor");
+        this.selColorAttachments = this.Sel("colorAttachments");
+        this.selDepthAttachment = this.Sel("depthAttachment");
+        this.selObjectAtIndexedSubscript = this.Sel("objectAtIndexedSubscript:");
+        this.selSetTexture = this.Sel("setTexture:");
+        this.selSetLoadAction = this.Sel("setLoadAction:");
+        this.selSetStoreAction = this.Sel("setStoreAction:");
+        this.selSetClearColor = this.Sel("setClearColor:");
+        this.selSetClearDepth = this.Sel("setClearDepth:");
+        this.selRenderCommandEncoder = this.Sel("renderCommandEncoderWithDescriptor:");
+        this.selSetRenderPipelineState = this.Sel("setRenderPipelineState:");
+        this.selSetDepthStencilState = this.Sel("setDepthStencilState:");
+        this.selSetVertexBuffer = this.Sel("setVertexBuffer:offset:atIndex:");
+        this.selSetFragmentBuffer = this.Sel("setFragmentBuffer:offset:atIndex:");
+        this.selSetFragmentTexture = this.Sel("setFragmentTexture:atIndex:");
+        this.selDrawPrimitives = this.Sel("drawPrimitives:vertexStart:vertexCount:instanceCount:");
+        this.selEndEncoding = this.Sel("endEncoding");
+        this.selPresentDrawable = this.Sel("presentDrawable:");
+        this.selCommit = this.Sel("commit");
+        this.selWaitUntilCompleted = this.Sel("waitUntilCompleted");
+        this.selSetDrawableSize = this.Sel("setDrawableSize:");
+        this.selReplaceRegion = this.Sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:");
+        this.selTex2dDesc = this.Sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:");
+        this.selSetUsage = this.Sel("setUsage:");
+        this.selSetStorageMode = this.Sel("setStorageMode:");
+        this.selNewTex = this.Sel("newTextureWithDescriptor:");
+    }
+
+    public bool Init() {
+        if (this.initialized) { return this.mtlDevice != (nint)0; }
+        this.initialized = true;
+        nint objc = Interop.Load("/usr/lib/libobjc.A.dylib");
+        Interop.Load("/System/Library/Frameworks/Foundation.framework/Foundation");
+        nint metal = Interop.Load("/System/Library/Frameworks/Metal.framework/Metal");
+        Interop.Load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore");
+        if (objc == (nint)0 || metal == (nint)0) { return false; }
+
+        this.fnGetClass = Interop.Symbol(objc, "objc_getClass");
+        this.fnSelReg = Interop.Symbol(objc, "sel_registerName");
+        this.fnMsgSend = Interop.Symbol(objc, "objc_msgSend");
+        this.fnPoolPush = Interop.Symbol(objc, "objc_autoreleasePoolPush");
+        this.fnPoolPop = Interop.Symbol(objc, "objc_autoreleasePoolPop");
+        this.fnCreateDevice = Interop.Symbol(metal, "MTLCreateSystemDefaultDevice");
+        if (this.fnCreateDevice == (nint)0 || this.fnGetClass == (nint)0 || this.fnSelReg == (nint)0 || this.fnMsgSend == (nint)0) {
+            return false;
+        }
+        this.CacheSelectors();
+
+        nint pool = this.fnPoolPush != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnPoolPush) : (nint)0;
+        try {
+            this.mtlDevice = NativeMemory.InvokeWithCC<nint>("c", this.fnCreateDevice);
+            if (this.mtlDevice == (nint)0) { return false; }
+            this.cmdQueue = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.Sel("newCommandQueue"));
+            if (this.cmdQueue == (nint)0) { return false; }
+
+            // 预分配三缓冲环形显存（MTLResourceStorageModeShared = 0）
+            for (int i = 0; i < MetalGpu2DDevice.FrameSlots; i = i + 1) {
+                this.AllocRingBuffer(this.solidBufs, this.solidPtrs, this.solidCaps, i, MetalGpu2DDevice.InitialCapOpaque);
+                this.AllocRingBuffer(this.opaqueBufs, this.opaquePtrs, this.opaqueCaps, i, MetalGpu2DDevice.InitialCapOpaque);
+                this.AllocRingBuffer(this.alphaBufs, this.alphaPtrs, this.alphaCaps, i, MetalGpu2DDevice.InitialCapAlpha);
+                this.AllocRingBuffer(this.addBufs, this.addPtrs, this.addCaps, i, MetalGpu2DDevice.InitialCapAdditive);
+                this.lightBufs[i] = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewBuffer, (long)(MetalGpu2DDevice.MaxLights * 32), 0L);
+                this.lightPtrs[i] = this.lightBufs[i] != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.lightBufs[i], this.selContents) : (nint)0;
+                this.camBufs[i] = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewBuffer, 64L, 0L);
+                this.camPtrs[i] = this.camBufs[i] != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.camBufs[i], this.selContents) : (nint)0;
+            }
+
+            this.CompilePipelines();
+            this.CreateDepthStencilStates();
+            this.stats.BackendName = this.BackendName();
+            this.stats.HardwareReady = this.IsHardwareReady();
+        } finally {
+            if (pool != (nint)0 && this.fnPoolPop != (nint)0) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnPoolPop, pool);
+            }
+        }
+        return this.PipelineReady();
+    }
+
+    private void AllocRingBuffer(nint[] bufs, nint[] ptrs, int[] caps, int slot, int capInstances) {
+        if (bufs[slot] != (nint)0) {
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, bufs[slot], this.selRelease);
+            bufs[slot] = (nint)0;
+            ptrs[slot] = (nint)0;
+            caps[slot] = 0;
+        }
+        long bytes = (long)capInstances * (long)MetalGpu2DDevice.InstanceBytes;
+        nint b = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewBuffer, bytes, 0L);
+        if (b != (nint)0) {
+            bufs[slot] = b;
+            ptrs[slot] = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, b, this.selContents);
+            caps[slot] = capInstances;
+        }
+    }
+
+    private void CompilePipelines() {
+        nint errBuf = NativeMemory.Alloc(8);
+        if (errBuf == (nint)0) { return; }
+        try {
+            Marshal.WriteIntPtr(errBuf, 0, (nint)0);
+            nint srcNs = this.NsStr(MetalGpu2DDevice.MslSource());
+            this.mtlLibrary = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice,
+                this.Sel("newLibraryWithSource:options:error:"), srcNs, (nint)0, errBuf);
+            if (this.mtlLibrary == (nint)0) { return; }
+
+            this.fnVert = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlLibrary, this.Sel("newFunctionWithName:"), this.NsStr("vs_sprite2d"));
+            this.fnFragSolid = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlLibrary, this.Sel("newFunctionWithName:"), this.NsStr("fs_sprite2d_solid"));
+            this.fnFragOpaque = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlLibrary, this.Sel("newFunctionWithName:"), this.NsStr("fs_sprite2d_opaque"));
+            this.fnFragBlend = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlLibrary, this.Sel("newFunctionWithName:"), this.NsStr("fs_sprite2d_blend"));
+            if (this.fnVert == (nint)0 || this.fnFragSolid == (nint)0 || this.fnFragOpaque == (nint)0 || this.fnFragBlend == (nint)0) { return; }
+
+            this.psoSolid = this.BuildPso(this.fnFragSolid, 0, errBuf);
+            this.psoOpaque = this.BuildPso(this.fnFragOpaque, 0, errBuf);
+            this.psoAlpha = this.BuildPso(this.fnFragBlend, 1, errBuf);
+            this.psoAdditive = this.BuildPso(this.fnFragBlend, 2, errBuf);
+        } finally {
+            NativeMemory.Free(errBuf);
+        }
+    }
+
+    // blendMode: 0=Opaque/Cutout, 1=StandardAlpha, 2=Additive
+    private nint BuildPso(nint fragFn, int blendMode, nint errBuf) {
+        nint descCls = this.Cls("MTLRenderPipelineDescriptor");
+        if (descCls == (nint)0) { return (nint)0; }
+        nint desc = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, descCls, this.Sel("alloc"));
+        desc = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, desc, this.Sel("init"));
+        if (desc == (nint)0) { return (nint)0; }
+        try {
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, desc, this.Sel("setVertexFunction:"), this.fnVert);
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, desc, this.Sel("setFragmentFunction:"), fragFn);
+            // MTLPixelFormatDepth32Float = 252
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, desc, this.Sel("setDepthAttachmentPixelFormat:"), 252L);
+            nint colorAtts = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, desc, this.selColorAttachments);
+            if (colorAtts != (nint)0) {
+                nint att0 = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, colorAtts, this.selObjectAtIndexedSubscript, 0L);
+                if (att0 != (nint)0) {
+                    // MTLPixelFormatBGRA8Unorm = 80
+                    NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setPixelFormat:"), 80L);
+                    if (blendMode == 1) {
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setBlendingEnabled:"), 1);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setSourceRGBBlendFactor:"), 4L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setDestinationRGBBlendFactor:"), 5L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setSourceAlphaBlendFactor:"), 1L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setDestinationAlphaBlendFactor:"), 5L);
+                    } else if (blendMode == 2) {
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setBlendingEnabled:"), 1);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setSourceRGBBlendFactor:"), 4L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setDestinationRGBBlendFactor:"), 1L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setSourceAlphaBlendFactor:"), 1L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.Sel("setDestinationAlphaBlendFactor:"), 1L);
+                    }
+                }
+            }
+            Marshal.WriteIntPtr(errBuf, 0, (nint)0);
+            return NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice,
+                this.Sel("newRenderPipelineStateWithDescriptor:error:"), desc, errBuf);
+        } finally {
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, desc, this.selRelease);
+        }
+    }
+
+    private void CreateDepthStencilStates() {
+        nint dsCls = this.Cls("MTLDepthStencilDescriptor");
+        if (dsCls == (nint)0) { return; }
+        nint selCompare = this.Sel("setDepthCompareFunction:");
+        nint selWrite = this.Sel("setDepthWriteEnabled:");
+        nint selNewDs = this.Sel("newDepthStencilStateWithDescriptor:");
+
+        nint d1 = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, dsCls, this.Sel("alloc"));
+        d1 = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, d1, this.Sel("init"));
+        if (d1 != (nint)0) {
+            // MTLCompareFunctionLessEqual = 3
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, d1, selCompare, 3L);
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, d1, selWrite, 1);
+            this.dsWrite = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, selNewDs, d1);
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, d1, selWrite, 0);
+            this.dsReadOnly = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, selNewDs, d1);
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, d1, this.selRelease);
+        }
+    }
+
+    private void EnsureRenderTargets(int w, int h, bool needOffscreenColor) {
+        if (w <= 0 || h <= 0) { return; }
+        bool sizeChanged = (this.rtW != w || this.rtH != h);
+        if (sizeChanged) {
+            if (this.offColorTex != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.offColorTex, this.selRelease); this.offColorTex = (nint)0; }
+            if (this.offDepthTex != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.offDepthTex, this.selRelease); this.offDepthTex = (nint)0; }
+            this.rtW = w;
+            this.rtH = h;
+        }
+        if (this.offDepthTex == (nint)0 && this.clsTexDesc != (nint)0) {
+            nint dd = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.clsTexDesc, this.selTex2dDesc, 252L, (long)w, (long)h, 0);
+            if (dd != (nint)0) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, dd, this.selSetUsage, 4L);
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, dd, this.selSetStorageMode, 2L);
+                this.offDepthTex = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewTex, dd);
+            }
+        }
+        if (needOffscreenColor && this.offColorTex == (nint)0 && this.clsTexDesc != (nint)0) {
+            nint cd = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.clsTexDesc, this.selTex2dDesc, 80L, (long)w, (long)h, 0);
+            if (cd != (nint)0) {
+                // RenderTarget (4) | ShaderRead (1) = 5
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cd, this.selSetUsage, 5L);
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cd, this.selSetStorageMode, 2L);
+                this.offColorTex = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewTex, cd);
+            }
+        }
+    }
+
+    private void EnsureMetalLayer(nint hwnd, int widthPx, int heightPx) {
+        this.activeLayer = (nint)0;
+        if ((long)hwnd < 4096L || !this.IsHardwareReady()) { return; }
+        long sizeKey = ((long)widthPx << 32) | ((long)heightPx & 0xFFFFFFFFL);
+        nint existing;
+        if (this.windowLayers.TryGetValue(hwnd, out existing) && existing != (nint)0) {
+            this.activeLayer = existing;
+            long prev;
+            if (!this.windowSizes.TryGetValue(hwnd, out prev) || prev != sizeKey) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, existing, this.selSetDrawableSize, (double)widthPx, (double)heightPx);
+                this.windowSizes[hwnd] = sizeKey;
+            }
+            return;
+        }
+        nint view = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, hwnd, this.Sel("contentView"));
+        if (view == (nint)0) { return; }
+        nint layerCls = this.Cls("CAMetalLayer");
+        if (layerCls == (nint)0) { return; }
+        nint layer = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, layerCls, this.Sel("layer"));
+        if (layer == (nint)0) { return; }
+        NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, layer, this.selRetain);
+        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, layer, this.Sel("setDevice:"), this.mtlDevice);
+        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, layer, this.Sel("setPixelFormat:"), 80L);
+        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, layer, this.Sel("setFramebufferOnly:"), 1);
+        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, layer, this.selSetDrawableSize, (double)widthPx, (double)heightPx);
+        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, view, this.Sel("setLayer:"), layer);
+        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, view, this.Sel("setWantsLayer:"), 1);
+        this.windowLayers[hwnd] = layer;
+        this.windowSizes[hwnd] = sizeKey;
+        this.activeLayer = layer;
+    }
+
+    public string BackendName() {
+        if (this.PipelineReady()) { return "Apple Metal (2D/2.5D Unified GPU)"; }
+        return this.mtlDevice != (nint)0 ? "Apple Metal (No Pipeline)" : "Apple Metal (Unavailable)";
+    }
+
+    public bool IsHardwareReady() {
+        return this.mtlDevice != (nint)0 && this.cmdQueue != (nint)0;
+    }
+
+    public bool PipelineReady() {
+        return this.IsHardwareReady() && this.psoSolid != (nint)0 && this.psoOpaque != (nint)0 && this.psoAlpha != (nint)0 && this.psoAdditive != (nint)0;
+    }
+
+    public void SyncAtlas(Gpu2DAtlas atlas) {
+        if (atlas == null || !this.IsHardwareReady() || atlas.Version == this.uploadedAtlasVer) { return; }
+        nint px = atlas.PixelsPtr();
+        int sz = atlas.Size();
+        if (px == (nint)0 || sz <= 0) { return; }
+        nint pool = this.fnPoolPush != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnPoolPush) : (nint)0;
+        try {
+            bool createdNow = false;
+            if (this.atlasTex == (nint)0 || this.atlasSize != sz) {
+                if (this.atlasTex != (nint)0) {
+                    NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.atlasTex, this.selRelease);
+                    this.atlasTex = (nint)0;
+                }
+                if (this.clsTexDesc != (nint)0) {
+                    nint td = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.clsTexDesc, this.selTex2dDesc, 80L, (long)sz, (long)sz, 0);
+                    if (td != (nint)0) {
+                        this.atlasTex = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewTex, td);
+                        this.atlasSize = sz;
+                        createdNow = this.atlasTex != (nint)0;
+                    }
+                }
+            }
+            if (this.atlasTex != (nint)0) {
+                if (this.regionScratch == (nint)0) { this.regionScratch = NativeMemory.Alloc(48); }
+                if (this.regionScratch != (nint)0) {
+                    int minY = 0;
+                    int uploadH = sz;
+                    if (!createdNow && this.uploadedAtlasVer >= 0 && atlas.HasDirtyRows()) {
+                        minY = atlas.DirtyMinY;
+                        uploadH = atlas.DirtyMaxY - atlas.DirtyMinY;
+                    }
+                    int stride = atlas.StrideBytes();
+                    nint srcPtr = px + (nint)((long)minY * (long)stride);
+                    Marshal.WriteInt64(this.regionScratch, 0, 0L);
+                    Marshal.WriteInt64(this.regionScratch, 8, (long)minY);
+                    Marshal.WriteInt64(this.regionScratch, 16, 0L);
+                    Marshal.WriteInt64(this.regionScratch, 24, (long)sz);
+                    Marshal.WriteInt64(this.regionScratch, 32, (long)uploadH);
+                    Marshal.WriteInt64(this.regionScratch, 40, 1L);
+                    NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.atlasTex,
+                        this.selReplaceRegion, this.regionScratch, 0L, srcPtr, (long)stride);
+                    atlas.ResetDirty();
+                    this.uploadedAtlasVer = atlas.Version;
+                }
+            }
+        } finally {
+            if (pool != (nint)0 && this.fnPoolPop != (nint)0) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnPoolPop, pool);
+            }
+        }
+    }
+
+    // ---- 常驻静态层（10w+ 瓦片地图一次上传 GPU，每帧 0 字节 CPU 上传） ----
+
+    public bool BeginStaticLayer(int maxInstances) {
+        if (!this.IsHardwareReady() || maxInstances <= 0) { return false; }
+        this.staticCount = 0;
+        if (this.staticBuf != (nint)0 && this.staticCap >= maxInstances) {
+            return this.staticPtr != (nint)0;
+        }
+        if (this.staticBuf != (nint)0) {
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.staticBuf, this.selRelease);
+            this.staticBuf = (nint)0;
+            this.staticPtr = (nint)0;
+            this.staticCap = 0;
+        }
+        long bytes = (long)maxInstances * (long)MetalGpu2DDevice.InstanceBytes;
+        this.staticBuf = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.mtlDevice, this.selNewBuffer, bytes, 0L);
+        if (this.staticBuf == (nint)0) { return false; }
+        this.staticPtr = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.staticBuf, this.selContents);
+        this.staticCap = this.staticPtr != (nint)0 ? maxInstances : 0;
+        return this.staticCap > 0;
+    }
+
+    public void PushStatic(float x, float y, float w, float h,
+                           float u0, float v0, float u1, float v1,
+                           float rotCos, float rotSin, float depthZ,
+                           uint colorRgba, uint flags, float elevation, float param) {
+        if (this.staticCount >= this.staticCap || this.staticPtr == (nint)0) { return; }
+        MetalGpu2DDevice.WriteInstance64(this.staticPtr + (nint)((long)this.staticCount * 64L),
+            x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
+        this.staticCount = this.staticCount + 1;
+    }
+
+    public void EndStaticLayer() { }
+
+    public void SetStaticLayerEnabled(bool enabled) {
+        this.staticEnabled = enabled;
+    }
+
+    // ---- 64B SIMD 零拷贝直写原语 ----
+
+    private static void WriteInstance64(nint dst,
+                                        float x, float y, float w, float h,
+                                        float u0, float v0, float u1, float v1,
+                                        float rotCos, float rotSin, float depthZ,
+                                        uint colorRgba, uint flags, float elevation, float param) {
+        Vector128.Store(dst, Vector128.Create(x, y, w, h));
+        Vector128.Store(dst + (nint)16, Vector128.Create(u0, v0, u1, v1));
+        Vector128.Store(dst + (nint)32, Vector128.Create(rotCos, rotSin, depthZ, elevation));
+        Marshal.WriteInt32(dst + (nint)48, (int)colorRgba);
+        Marshal.WriteInt32(dst + (nint)52, (int)flags);
+        NativeMemory.At<float>(dst + (nint)56, 0) = param;
+        NativeMemory.At<float>(dst + (nint)60, 0) = 0.0f;
+    }
+
+    // ---- 帧录制与提交 ----
+
+    public void BeginFrame(nint hwnd, int widthPx, int heightPx, Gpu2DCamera camera) {
+        if (!this.initialized) { this.Init(); }
+        this.frameW = widthPx > 0 ? widthPx : 1;
+        this.frameH = heightPx > 0 ? heightPx : 1;
+        this.activeCam = camera;
+        this.solidCount = 0;
+        this.opaqueCount = 0;
+        this.alphaCount = 0;
+        this.addCount = 0;
+        this.lightCount = 0;
+
+        int slot = this.frameSlot;
+        this.activeSlot = slot;
+        this.frameSlot = (slot + 1) % MetalGpu2DDevice.FrameSlots;
+
+        if (!this.IsHardwareReady()) { return; }
+
+        // 仅当 (N - 3) 槽位仍在 GPU 执行时才等待，确保写入环形显存绝对无数据竞争
+        nint prevCmd = this.inFlightCmds[slot];
+        if (prevCmd != (nint)0) {
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, prevCmd, this.selWaitUntilCompleted);
+            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, prevCmd, this.selRelease);
+            this.inFlightCmds[slot] = (nint)0;
+        }
+
+        this.curSolidPtr = this.solidPtrs[slot];
+        this.curSolidCap = this.solidCaps[slot];
+        this.curOpaquePtr = this.opaquePtrs[slot];
+        this.curOpaqueCap = this.opaqueCaps[slot];
+        this.curAlphaPtr = this.alphaPtrs[slot];
+        this.curAlphaCap = this.alphaCaps[slot];
+        this.curAddPtr = this.addPtrs[slot];
+        this.curAddCap = this.addCaps[slot];
+        this.curLightPtr = this.lightPtrs[slot];
+
+        nint pool = this.fnPoolPush != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnPoolPush) : (nint)0;
+        try {
+            if ((long)hwnd >= 4096L) {
+                this.EnsureMetalLayer(hwnd, this.frameW, this.frameH);
+                this.EnsureRenderTargets(this.frameW, this.frameH, false);
+            } else {
+                this.activeLayer = (nint)0;
+                this.EnsureRenderTargets(this.frameW, this.frameH, true);
+            }
+        } finally {
+            if (pool != (nint)0 && this.fnPoolPop != (nint)0) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnPoolPop, pool);
+            }
+        }
+    }
+
+    public void PushOpaque(float x, float y, float w, float h,
+                           float u0, float v0, float u1, float v1,
+                           float rotCos, float rotSin, float depthZ,
+                           uint colorRgba, uint flags, float elevation, float param) {
+        uint kind = flags & Gpu2DFlags.KindMask;
+        if ((flags & Gpu2DFlags.Cutout) == 0u && kind != (uint)Gpu2DKind.IsoTile) {
+            if (this.solidCount >= this.curSolidCap || this.curSolidPtr == (nint)0) { return; }
+            MetalGpu2DDevice.WriteInstance64(this.curSolidPtr + (nint)((long)this.solidCount * 64L),
+                x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
+            this.solidCount = this.solidCount + 1;
+            return;
+        }
+        if (this.opaqueCount >= this.curOpaqueCap || this.curOpaquePtr == (nint)0) { return; }
+        MetalGpu2DDevice.WriteInstance64(this.curOpaquePtr + (nint)((long)this.opaqueCount * 64L),
+            x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
+        this.opaqueCount = this.opaqueCount + 1;
+    }
+
+    public void PushAlpha(float x, float y, float w, float h,
+                          float u0, float v0, float u1, float v1,
+                          float rotCos, float rotSin, float depthZ,
+                          uint colorRgba, uint flags, float elevation, float param) {
+        if (this.alphaCount >= this.curAlphaCap || this.curAlphaPtr == (nint)0) { return; }
+        MetalGpu2DDevice.WriteInstance64(this.curAlphaPtr + (nint)((long)this.alphaCount * 64L),
+            x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
+        this.alphaCount = this.alphaCount + 1;
+    }
+
+    public void PushAdditive(float x, float y, float w, float h,
+                             float u0, float v0, float u1, float v1,
+                             float rotCos, float rotSin, float depthZ,
+                             uint colorRgba, uint flags, float elevation, float param) {
+        if (this.addCount >= this.curAddCap || this.curAddPtr == (nint)0) { return; }
+        MetalGpu2DDevice.WriteInstance64(this.curAddPtr + (nint)((long)this.addCount * 64L),
+            x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
+        this.addCount = this.addCount + 1;
+    }
+
+    public void PushLight(float x, float y, float radius, float intensity,
+                          float r, float g, float b, float heightZ) {
+        if (this.lightCount >= MetalGpu2DDevice.MaxLights || this.curLightPtr == (nint)0) { return; }
+        float rad = radius > 1.0f ? radius : 1.0f;
+        float invRadSq = 1.0f / (rad * rad);
+        nint dst = this.curLightPtr + (nint)((long)this.lightCount * 32L);
+        Vector128.Store(dst, Vector128.Create(x, y, invRadSq, intensity));
+        Vector128.Store(dst + (nint)16, Vector128.Create(r, g, b, heightZ));
+        this.lightCount = this.lightCount + 1;
+    }
+
+    public void EndFrame(bool waitGpu) {
+        long t0 = Stopwatch.GetMilliseconds();
+        int slot = this.activeSlot;
+        int draws = 0;
+        int statInst = (this.staticEnabled && this.staticBuf != (nint)0) ? this.staticCount : 0;
+
+        if (!this.PipelineReady()) {
+            this.stats.DrawCalls = 0;
+            return;
+        }
+
+        // 写入 64B 相机与环境光 Uniform
+        nint camPtr = this.camPtrs[slot];
+        Gpu2DCamera? cam = this.activeCam;
+        float camX = cam != null ? cam.X : 0.0f;
+        float camY = cam != null ? cam.Y : 0.0f;
+        float zoom = (cam != null && cam.Zoom > 0.001f) ? cam.Zoom : 1.0f;
+        float timeSec = cam != null ? cam.TimeSec : 0.0f;
+        float ambR = cam != null ? cam.AmbientR : 1.0f;
+        float ambG = cam != null ? cam.AmbientG : 1.0f;
+        float ambB = cam != null ? cam.AmbientB : 1.0f;
+        int projMode = cam != null ? cam.Projection : 0;
+        if (camPtr != (nint)0) {
+            float fw = (float)this.frameW;
+            float fh = (float)this.frameH;
+            Vector128.Store(camPtr, Vector128.Create(camX, camY, zoom, timeSec));
+            Vector128.Store(camPtr + (nint)16, Vector128.Create(fw, fh, 2.0f / fw, 2.0f / fh));
+            Vector128.Store(camPtr + (nint)32, Vector128.Create(ambR, ambG, ambB, (float)this.lightCount));
+            Vector128.Store(camPtr + (nint)48, Vector128.Create((float)projMode, 0.0f, 0.0f, 0.0f));
+        }
+
+        nint pool = this.fnPoolPush != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnPoolPush) : (nint)0;
+        try {
+            nint cmdBuf = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.cmdQueue, this.selCommandBuffer);
+            if (cmdBuf == (nint)0) { return; }
+
+            nint drawable = (nint)0;
+            nint colorTex = this.offColorTex;
+            if (this.activeLayer != (nint)0) {
+                drawable = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.activeLayer, this.selNextDrawable);
+                if (drawable != (nint)0) {
+                    colorTex = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, drawable, this.selTexture);
+                }
+            }
+
+            if (colorTex != (nint)0 && this.offDepthTex != (nint)0 && this.clsRenderPassDesc != (nint)0) {
+                nint passDesc = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, this.clsRenderPassDesc, this.selRenderPassDescriptor);
+                if (passDesc != (nint)0) {
+                    nint colorAtts = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, passDesc, this.selColorAttachments);
+                    nint att0 = colorAtts != (nint)0 ? NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, colorAtts, this.selObjectAtIndexedSubscript, 0L) : (nint)0;
+                    if (att0 != (nint)0) {
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.selSetTexture, colorTex);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.selSetLoadAction, 2L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.selSetStoreAction, 1L);
+                        double cr = cam != null ? (double)cam.ClearR : 0.04;
+                        double cg = cam != null ? (double)cam.ClearG : 0.05;
+                        double cb = cam != null ? (double)cam.ClearB : 0.08;
+                        double ca = cam != null ? (double)cam.ClearA : 1.0;
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, att0, this.selSetClearColor, cr, cg, cb, ca);
+                    }
+                    nint depthAtt = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, passDesc, this.selDepthAttachment);
+                    if (depthAtt != (nint)0) {
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, depthAtt, this.selSetTexture, this.offDepthTex);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, depthAtt, this.selSetLoadAction, 2L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, depthAtt, this.selSetStoreAction, 0L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, depthAtt, this.selSetClearDepth, 1.0);
+                    }
+
+                    nint enc = NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, cmdBuf, this.selRenderCommandEncoder, passDesc);
+                    if (enc != (nint)0) {
+                        nint camBuf = this.camBufs[slot];
+                        nint lBuf = this.lightBufs[slot];
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetVertexBuffer, camBuf, 0L, 1L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetFragmentBuffer, lBuf, 0L, 0L);
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetFragmentBuffer, camBuf, 0L, 1L);
+                        if (this.atlasTex != (nint)0) {
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetFragmentTexture, this.atlasTex, 0L);
+                        }
+
+                        // Pass 0: 纯不透明 HSR 管线（零 discard_fragment，全硬件 Early-Z / TBDR HSR）
+                        if (this.solidCount > 0) {
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetRenderPipelineState, this.psoSolid);
+                            if (this.dsWrite != (nint)0) {
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetDepthStencilState, this.dsWrite);
+                            }
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetVertexBuffer, this.solidBufs[slot], 0L, 0L);
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selDrawPrimitives, 3L, 0L, 6L, (long)this.solidCount);
+                            draws = draws + 1;
+                        }
+
+                        // Pass 1: AlphaCutout + 常驻静态层（硬件写深度，2.5D 零 CPU 排序）
+                        if (statInst > 0 || this.opaqueCount > 0) {
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetRenderPipelineState, this.psoOpaque);
+                            if (this.dsWrite != (nint)0) {
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetDepthStencilState, this.dsWrite);
+                            }
+                            if (statInst > 0) {
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetVertexBuffer, this.staticBuf, 0L, 0L);
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selDrawPrimitives, 3L, 0L, 6L, (long)statInst);
+                                draws = draws + 1;
+                            }
+                            if (this.opaqueCount > 0) {
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetVertexBuffer, this.opaqueBufs[slot], 0L, 0L);
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selDrawPrimitives, 3L, 0L, 6L, (long)this.opaqueCount);
+                                draws = draws + 1;
+                            }
+                        }
+
+                        // Pass 2: 半透明 Alpha 层（硬件深度测试、不写深度）
+                        if (this.alphaCount > 0) {
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetRenderPipelineState, this.psoAlpha);
+                            if (this.dsReadOnly != (nint)0) {
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetDepthStencilState, this.dsReadOnly);
+                            }
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetVertexBuffer, this.alphaBufs[slot], 0L, 0L);
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selDrawPrimitives, 3L, 0L, 6L, (long)this.alphaCount);
+                            draws = draws + 1;
+                        }
+
+                        // Pass 3: 加法粒子/发光层（硬件深度测试、不写深度）
+                        if (this.addCount > 0) {
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetRenderPipelineState, this.psoAdditive);
+                            if (this.dsReadOnly != (nint)0) {
+                                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetDepthStencilState, this.dsReadOnly);
+                            }
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selSetVertexBuffer, this.addBufs[slot], 0L, 0L);
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selDrawPrimitives, 3L, 0L, 6L, (long)this.addCount);
+                            draws = draws + 1;
+                        }
+
+                        NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, enc, this.selEndEncoding);
+                        if (drawable != (nint)0) {
+                            NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cmdBuf, this.selPresentDrawable, drawable);
+                        }
+                    }
+                }
+            }
+
+            if (waitGpu) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cmdBuf, this.selCommit);
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cmdBuf, this.selWaitUntilCompleted);
+            } else {
+                NativeMemory.InvokeWithCC<nint>("c", this.fnMsgSend, cmdBuf, this.selRetain);
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cmdBuf, this.selCommit);
+                this.inFlightCmds[slot] = cmdBuf;
+            }
+        } finally {
+            if (pool != (nint)0 && this.fnPoolPop != (nint)0) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnPoolPop, pool);
+            }
+        }
+
+        this.stats.BackendName = this.BackendName();
+        this.stats.HardwareReady = true;
+        this.stats.DrawCalls = draws;
+        this.stats.StaticInstances = statInst;
+        this.stats.OpaqueInstances = this.solidCount + this.opaqueCount;
+        this.stats.AlphaInstances = this.alphaCount;
+        this.stats.AdditiveInstances = this.addCount;
+        this.stats.LightCount = this.lightCount;
+        this.stats.SubmitUs = (Stopwatch.GetMilliseconds() - t0) * 1000L;
+        this.stats.FrameCount = this.stats.FrameCount + 1L;
+    }
+
+    // 排空所有在途三缓冲 GPU 指令（用于基准精确收尾或安全销毁）
+    public void Flush() {
+        if (this.fnMsgSend == (nint)0) { return; }
+        for (int i = 0; i < MetalGpu2DDevice.FrameSlots; i = i + 1) {
+            nint cmd = this.inFlightCmds[i];
+            if (cmd != (nint)0) {
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cmd, this.selWaitUntilCompleted);
+                NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, cmd, this.selRelease);
+                this.inFlightCmds[i] = (nint)0;
+            }
+        }
+    }
+
+    public Gpu2DStats Stats() { return this.stats; }
+
+    public void Dispose() {
+        this.Flush();
+        if (this.fnSelReg != (nint)0 && this.fnMsgSend != (nint)0) {
+            nint rel = this.selRelease != (nint)0 ? this.selRelease : this.Sel("release");
+            foreach (nint layer in this.windowLayers.Values) {
+                if (layer != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, layer, rel); }
+            }
+            if (this.offColorTex != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.offColorTex, rel); this.offColorTex = (nint)0; }
+            if (this.offDepthTex != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.offDepthTex, rel); this.offDepthTex = (nint)0; }
+            if (this.atlasTex != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.atlasTex, rel); this.atlasTex = (nint)0; }
+            if (this.staticBuf != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.staticBuf, rel); this.staticBuf = (nint)0; }
+            for (int i = 0; i < MetalGpu2DDevice.FrameSlots; i = i + 1) {
+                if (this.solidBufs[i] != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.solidBufs[i], rel); this.solidBufs[i] = (nint)0; }
+                if (this.opaqueBufs[i] != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.opaqueBufs[i], rel); this.opaqueBufs[i] = (nint)0; }
+                if (this.alphaBufs[i] != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.alphaBufs[i], rel); this.alphaBufs[i] = (nint)0; }
+                if (this.addBufs[i] != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.addBufs[i], rel); this.addBufs[i] = (nint)0; }
+                if (this.lightBufs[i] != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.lightBufs[i], rel); this.lightBufs[i] = (nint)0; }
+                if (this.camBufs[i] != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.camBufs[i], rel); this.camBufs[i] = (nint)0; }
+                this.solidPtrs[i] = (nint)0; this.solidCaps[i] = 0;
+                this.opaquePtrs[i] = (nint)0; this.opaqueCaps[i] = 0;
+                this.alphaPtrs[i] = (nint)0; this.alphaCaps[i] = 0;
+                this.addPtrs[i] = (nint)0; this.addCaps[i] = 0;
+                this.lightPtrs[i] = (nint)0; this.camPtrs[i] = (nint)0;
+            }
+            if (this.dsWrite != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.dsWrite, rel); this.dsWrite = (nint)0; }
+            if (this.dsReadOnly != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.dsReadOnly, rel); this.dsReadOnly = (nint)0; }
+            if (this.psoSolid != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.psoSolid, rel); this.psoSolid = (nint)0; }
+            if (this.psoOpaque != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.psoOpaque, rel); this.psoOpaque = (nint)0; }
+            if (this.psoAlpha != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.psoAlpha, rel); this.psoAlpha = (nint)0; }
+            if (this.psoAdditive != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.psoAdditive, rel); this.psoAdditive = (nint)0; }
+            if (this.fnFragBlend != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.fnFragBlend, rel); this.fnFragBlend = (nint)0; }
+            if (this.fnFragSolid != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.fnFragSolid, rel); this.fnFragSolid = (nint)0; }
+            if (this.fnFragOpaque != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.fnFragOpaque, rel); this.fnFragOpaque = (nint)0; }
+            if (this.fnVert != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.fnVert, rel); this.fnVert = (nint)0; }
+            if (this.mtlLibrary != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.mtlLibrary, rel); this.mtlLibrary = (nint)0; }
+            if (this.cmdQueue != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.cmdQueue, rel); this.cmdQueue = (nint)0; }
+            if (this.mtlDevice != (nint)0) { NativeMemory.InvokeWithCC<int>("c", this.fnMsgSend, this.mtlDevice, rel); this.mtlDevice = (nint)0; }
+        }
+        if (this.regionScratch != (nint)0) {
+            NativeMemory.Free(this.regionScratch);
+            this.regionScratch = (nint)0;
+        }
+        this.windowLayers.Clear();
+        this.windowSizes.Clear();
+        this.staticPtr = (nint)0;
+        this.staticCap = 0;
+        this.staticCount = 0;
+        this.activeLayer = (nint)0;
+        this.activeCam = null;
+        this.rtW = 0;
+        this.rtH = 0;
+        this.initialized = false;
+    }
+}

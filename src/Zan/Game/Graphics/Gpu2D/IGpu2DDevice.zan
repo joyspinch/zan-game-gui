@@ -1,0 +1,54 @@
+using System;
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+// 2D / 2.5D 统一原生 GPU 设备契约（Apple Metal / D3D12 / Vulkan 共用）。
+// 热路径直接以 64 字节 SIMD 写入环形显存缓冲，实现稳态 0 堆分配、0 中间数组拷贝、硬件深度 2.5D 零排序遮挡。
+public interface IGpu2DDevice {
+    bool Init();
+    string BackendName();
+    bool IsHardwareReady();
+    bool PipelineReady();
+
+    void SyncAtlas(Gpu2DAtlas atlas);
+
+    // 常驻静态层（10w+ 瓦片地图一次上传 GPU，每帧 0 字节 CPU 上传直接 1 DrawCall 渲染）
+    bool BeginStaticLayer(int maxInstances);
+    void PushStatic(float x, float y, float w, float h,
+                    float u0, float v0, float u1, float v1,
+                    float rotCos, float rotSin, float depthZ,
+                    uint colorRgba, uint flags, float elevation, float param);
+    void EndStaticLayer();
+    void SetStaticLayerEnabled(bool enabled);
+
+    // 动态帧录制
+    void BeginFrame(nint hwnd, int widthPx, int heightPx, Gpu2DCamera camera);
+
+    // 不透明 / AlphaCutout 层（写入硬件 Depth32Float，2.5D 无需 CPU 排序）
+    void PushOpaque(float x, float y, float w, float h,
+                    float u0, float v0, float u1, float v1,
+                    float rotCos, float rotSin, float depthZ,
+                    uint colorRgba, uint flags, float elevation, float param);
+
+    // 半透明 Alpha 层（硬件深度测试、不写深度）
+    void PushAlpha(float x, float y, float w, float h,
+                   float u0, float v0, float u1, float v1,
+                   float rotCos, float rotSin, float depthZ,
+                   uint colorRgba, uint flags, float elevation, float param);
+
+    // 加法混合粒子/发光层（硬件深度测试、不写深度）
+    void PushAdditive(float x, float y, float w, float h,
+                      float u0, float v0, float u1, float v1,
+                      float rotCos, float rotSin, float depthZ,
+                      uint colorRgba, uint flags, float elevation, float param);
+
+    // 2D / 2.5D 动态点光源（单 Pass 硬件着色，最多 256 盏）
+    void PushLight(float x, float y, float radius, float intensity,
+                   float r, float g, float b, float heightZ);
+
+    // 提交 GPU（waitGpu=false 走三缓冲异步环，waitGpu=true 同步等待 GPU 完成）
+    void EndFrame(bool waitGpu);
+
+    Gpu2DStats Stats();
+    void Dispose();
+}

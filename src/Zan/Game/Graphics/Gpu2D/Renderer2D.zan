@@ -1,0 +1,152 @@
+using System;
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+// 2D / 2.5D 统一高性能游戏渲染器门面：
+// 一套管线同时驱动纯 2D 精灵/瓦片/粒子与 2.5D 俯视 Y-Sort / 2:1 等距视角立牌 + 动态光影，
+// 零 CPU 排序、零每帧堆分配、1~4 DrawCall 跑满原生硬件 GPU。
+public class Renderer2D {
+    private IGpu2DDevice device;
+    private Gpu2DAtlas atlas;
+    public Gpu2DCamera Camera = new Gpu2DCamera();
+    private bool ownsDevice;
+
+    public Renderer2D(IGpu2DDevice? customDevice = null, int atlasSize = Gpu2DAtlas.DefaultSize) {
+        if (customDevice != null) {
+            this.device = customDevice;
+            this.ownsDevice = false;
+        } else {
+            this.device = new MetalGpu2DDevice();
+            this.ownsDevice = true;
+        }
+        this.atlas = new Gpu2DAtlas(atlasSize);
+    }
+
+    public bool Init() {
+        bool ok = this.device.Init();
+        if (ok) {
+            this.device.SyncAtlas(this.atlas);
+        }
+        return ok;
+    }
+
+    public IGpu2DDevice Device() { return this.device; }
+    public Gpu2DAtlas Atlas() { return this.atlas; }
+    public string BackendName() { return this.device.BackendName(); }
+    public bool IsHardwareReady() { return this.device.IsHardwareReady(); }
+    public Gpu2DStats Stats() { return this.device.Stats(); }
+
+    public void BeginFrame(nint hwnd, int widthPx, int heightPx) {
+        this.Camera.WidthPx = widthPx > 0 ? widthPx : 1;
+        this.Camera.HeightPx = heightPx > 0 ? heightPx : 1;
+        this.device.SyncAtlas(this.atlas);
+        this.device.BeginFrame(hwnd, this.Camera.WidthPx, this.Camera.HeightPx, this.Camera);
+    }
+
+    public void EndFrame(bool waitGpu = false) {
+        this.device.EndFrame(waitGpu);
+    }
+
+    // ---- 2D 原语 ----
+
+    // 纯不透明精灵（零 discard_fragment，吃满 Apple Silicon TBDR 硬件 HSR / Early-Z）
+    public void DrawSpriteSolid(float x, float y, float w, float h,
+                                float u0, float v0, float u1, float v1,
+                                uint colorRgba = 0xFFFFFFFFu, float depthZ = 0.5f) {
+        this.device.PushOpaque(x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, (uint)Gpu2DKind.Sprite, 0.0f, 0.0f);
+    }
+
+    public void DrawSprite(float x, float y, float w, float h,
+                           float u0, float v0, float u1, float v1,
+                           uint colorRgba = 0xFFFFFFFFu, float depthZ = 0.5f, bool opaqueCutout = true) {
+        uint flags = (uint)Gpu2DKind.Sprite | (opaqueCutout ? Gpu2DFlags.Cutout : 0u);
+        if (opaqueCutout) {
+            this.device.PushOpaque(x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+        } else {
+            this.device.PushAlpha(x, y, w, h, u0, v0, u1, v1, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+        }
+    }
+
+    public void DrawSpriteRotated(float x, float y, float w, float h,
+                                  float u0, float v0, float u1, float v1,
+                                  float cosA, float sinA, uint colorRgba = 0xFFFFFFFFu,
+                                  float depthZ = 0.5f, bool opaqueCutout = true) {
+        uint flags = (uint)Gpu2DKind.Sprite | (opaqueCutout ? Gpu2DFlags.Cutout : 0u);
+        if (opaqueCutout) {
+            this.device.PushOpaque(x, y, w, h, u0, v0, u1, v1, cosA, sinA, depthZ, colorRgba, flags, 0.0f, 0.0f);
+        } else {
+            this.device.PushAlpha(x, y, w, h, u0, v0, u1, v1, cosA, sinA, depthZ, colorRgba, flags, 0.0f, 0.0f);
+        }
+    }
+
+    public void DrawRect(float x, float y, float w, float h, uint colorRgba, float depthZ = 0.5f, bool opaque = true) {
+        uint flags = (uint)Gpu2DKind.Rect;
+        if (opaque) {
+            this.device.PushOpaque(x, y, w, h, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+        } else {
+            this.device.PushAlpha(x, y, w, h, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, depthZ, colorRgba, flags, 0.0f, 0.0f);
+        }
+    }
+
+    public void DrawCircle(float cx, float cy, float radius, uint colorRgba, float depthZ = 0.5f) {
+        float d = radius * 2.0f;
+        this.device.PushAlpha(cx - radius, cy - radius, d, d, 0.0f, 0.0f, 1.0f, 1.0f,
+            1.0f, 0.0f, depthZ, colorRgba, (uint)Gpu2DKind.Circle, 0.0f, 0.0f);
+    }
+
+    // ---- 2.5D 原语（硬件 Depth32Float 自动 Y-Sort 遮挡 + 高度抬升 + 地面投影） ----
+
+    // 2.5D 角色/建筑/树林立牌：按脚底 groundY 自动计算硬件深度，elevation 抬升空中高度（跳跃/飞行），无需 CPU 排序。
+    public void Draw25DBillboard(float footX, float footY, float w, float h,
+                                float elevation, float u0, float v0, float u1, float v1,
+                                uint colorRgba = 0xFFFFFFFFu, bool flipX = false, float layerBias = 0.0f) {
+        float z = this.Camera.ComputeDepthZ(footY, layerBias);
+        uint flags = (uint)Gpu2DKind.Billboard25D | Gpu2DFlags.Cutout | (flipX ? Gpu2DFlags.FlipX : 0u);
+        this.device.PushOpaque(footX - w * 0.5f, footY - h, w, h, u0, v0, u1, v1,
+            1.0f, 0.0f, z, colorRgba, flags, elevation, 0.0f);
+    }
+
+    // 2.5D 脚底柔边椭圆接触影（贴地绘制在实体下方极微深度偏移处）
+    public void DrawShadowBlob(float footX, float footY, float rx, float ry, uint colorRgba = 0x70000000u) {
+        float z = this.Camera.ComputeDepthZ(footY, -0.0005f);
+        this.device.PushAlpha(footX - rx, footY - ry, rx * 2.0f, ry * 2.0f,
+            0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, z, colorRgba, (uint)Gpu2DKind.ShadowBlob | Gpu2DFlags.Unlit, 0.0f, 0.0f);
+    }
+
+    // 2.5D 2:1 等距菱形地砖（自动将网格坐标转为菱形世界坐标并写入底层深度）
+    public void DrawIsoTile(int gx, int gy, float tileW, float tileH, float elevation,
+                            float u0, float v0, float u1, float v1, uint colorRgba = 0xFFFFFFFFu) {
+        float wx; float wy;
+        Gpu2DCamera.GridToIso((float)gx, (float)gy, tileW, tileH, out wx, out wy);
+        float z = this.Camera.ComputeDepthZ(wy, -0.01f);
+        this.device.PushOpaque(wx - tileW * 0.5f, wy - tileH * 0.5f, tileW, tileH,
+            u0, v0, u1, v1, 1.0f, 0.0f, z, colorRgba, (uint)Gpu2DKind.IsoTile | Gpu2DFlags.Cutout, elevation, 0.0f);
+    }
+
+    // ---- 粒子与动态光源 ----
+
+    public void DrawParticle(float cx, float cy, float size, uint colorRgba,
+                             float depthZ = 0.05f, float elevation = 0.0f, bool additive = true) {
+        float hs = size * 0.5f;
+        uint flags = (uint)Gpu2DKind.SoftParticle | Gpu2DFlags.Unlit;
+        if (additive) {
+            this.device.PushAdditive(cx - hs, cy - hs, size, size, 0.0f, 0.0f, 1.0f, 1.0f,
+                1.0f, 0.0f, depthZ, colorRgba, flags, elevation, 0.0f);
+        } else {
+            this.device.PushAlpha(cx - hs, cy - hs, size, size, 0.0f, 0.0f, 1.0f, 1.0f,
+                1.0f, 0.0f, depthZ, colorRgba, flags, elevation, 0.0f);
+        }
+    }
+
+    public void AddPointLight(float x, float y, float radius, float intensity,
+                              float r, float g, float b, float heightZ = 32.0f) {
+        this.device.PushLight(x, y, radius, intensity, r, g, b, heightZ);
+    }
+
+    public void Dispose() {
+        this.atlas.Dispose();
+        if (this.ownsDevice) {
+            this.device.Dispose();
+        }
+    }
+}

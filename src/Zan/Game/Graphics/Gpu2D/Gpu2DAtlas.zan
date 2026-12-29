@@ -1,0 +1,120 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+// 2D / 2.5D 共享动态纹理图集（默认 2048x2048 BGRA8，NativeMemory 常驻，支持脏行区间增量 GPU 上传）。
+public class Gpu2DAtlas {
+    public const int DefaultSize = 2048;
+
+    private nint pixels;
+    private int size;
+    private int cursorX;
+    private int cursorY;
+    private int shelfH;
+    public int Version;
+    public int DirtyMinY;
+    public int DirtyMaxY;
+
+    // 预置 1x1 纯白区域（纯色/SDF 复用）与 32x32 柔边光斑 UV
+    public float WhiteU0;
+    public float WhiteV0;
+    public float WhiteU1;
+    public float WhiteV1;
+
+    public Gpu2DAtlas(int atlasSize = Gpu2DAtlas.DefaultSize) {
+        this.size = atlasSize >= 256 ? atlasSize : 256;
+        long bytes = (long)this.size * (long)this.size * 4L;
+        this.pixels = NativeMemory.Alloc((int)bytes);
+        if (this.pixels != (nint)0) {
+            Span<int> clear = new Span<int>(this.pixels, this.size * this.size);
+            for (int i = 0; i < clear.Length; i = i + 1) {
+                clear[i] = 0;
+            }
+        }
+        this.cursorX = 0;
+        this.cursorY = 0;
+        this.shelfH = 0;
+        this.Version = 0;
+        this.DirtyMinY = this.size;
+        this.DirtyMaxY = 0;
+        this.InitDefaultWhitePixel();
+    }
+
+    private void InitDefaultWhitePixel() {
+        int[] white = new int[4];
+        white[0] = -1;
+        white[1] = -1;
+        white[2] = -1;
+        white[3] = -1;
+        float u0; float v0; float u1; float v1;
+        if (this.UploadRegion(2, 2, white, out u0, out v0, out u1, out v1)) {
+            this.WhiteU0 = u0;
+            this.WhiteV0 = v0;
+            this.WhiteU1 = u1;
+            this.WhiteV1 = v1;
+        }
+    }
+
+    public int Size() { return this.size; }
+    public int StrideBytes() { return this.size * 4; }
+    public nint PixelsPtr() { return this.pixels; }
+    public bool HasDirtyRows() { return this.DirtyMaxY > this.DirtyMinY; }
+
+    public void ResetDirty() {
+        this.DirtyMinY = this.size;
+        this.DirtyMaxY = 0;
+    }
+
+    // 货架装箱上传 BGRA8 像素块到图集并返回归一化 UV（带 1px 边距防止线性采样渗色）。
+    public bool UploadRegion(int w, int h, int[] bgraPixels,
+                             out float u0, out float v0, out float u1, out float v1) {
+        u0 = 0.0f; v0 = 0.0f; u1 = 0.0f; v1 = 0.0f;
+        if (this.pixels == (nint)0 || w <= 0 || h <= 0 || bgraPixels == null || bgraPixels.Length < w * h) {
+            return false;
+        }
+        int padW = w + 2;
+        int padH = h + 2;
+        if (this.cursorX + padW > this.size) {
+            this.cursorX = 0;
+            this.cursorY = this.cursorY + this.shelfH;
+            this.shelfH = 0;
+        }
+        if (this.cursorY + padH > this.size) {
+            return false;
+        }
+        int ox = this.cursorX + 1;
+        int oy = this.cursorY + 1;
+        for (int row = 0; row < h; row = row + 1) {
+            nint dstRow = this.pixels + (nint)(((long)(oy + row) * (long)this.size + (long)ox) * 4L);
+            Span<int> dst = new Span<int>(dstRow, w);
+            int srcOff = row * w;
+            for (int col = 0; col < w; col = col + 1) {
+                dst[col] = bgraPixels[srcOff + col];
+            }
+        }
+        this.cursorX = this.cursorX + padW;
+        if (padH > this.shelfH) { this.shelfH = padH; }
+        if (oy < this.DirtyMinY) { this.DirtyMinY = oy; }
+        if (oy + h > this.DirtyMaxY) { this.DirtyMaxY = oy + h; }
+        this.Version = this.Version + 1;
+
+        float inv = 1.0f / (float)this.size;
+        u0 = (float)ox * inv;
+        v0 = (float)oy * inv;
+        u1 = (float)(ox + w) * inv;
+        v1 = (float)(oy + h) * inv;
+        return true;
+    }
+
+    public void Dispose() {
+        if (this.pixels != (nint)0) {
+            NativeMemory.Free(this.pixels);
+            this.pixels = (nint)0;
+        }
+        this.size = 0;
+        this.Version = 0;
+        this.DirtyMinY = 0;
+        this.DirtyMaxY = 0;
+    }
+}
