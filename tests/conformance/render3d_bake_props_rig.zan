@@ -72,7 +72,7 @@ class Program {
     }
 
     // 以未分组的逐球判断为参考，比较结果中的原始实例编号（存入 tint 的低字节和次低字节）。
-    static void CheckSelection(PropAsset p, InstanceBatch batch, Frustum3D frustum, float cx, float cz, float ds, bool shadow) {
+    static void CheckSelection(PropAsset p, InstanceBatch batch, Frustum3D? frustum, float cx, float cz, float ds, bool shadow) {
         float half = 12.0f;
         float minR = 0.5f;
         if (shadow) { p.SelectShadowsAround(batch, cx, cz, half, minR); }

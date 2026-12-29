@@ -180,7 +180,7 @@ public class GuiHost {
         vp.MarkHostDriven();
     }
 
-    internal void StepFrame(IGuiHostLoop loop, int deltaMs) {
+    public void StepFrame(IGuiHostLoop loop, int deltaMs) {
         this.input.BeginFrame();
         this.touch.BeginFrame();
         this.clock.Advance(deltaMs);
