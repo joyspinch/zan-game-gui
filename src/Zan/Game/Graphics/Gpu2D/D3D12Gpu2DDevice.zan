@@ -14,7 +14,6 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     private const int FrameSlots = 3;
     private const int InstanceBytes = 64;
     private const int MaxLights = 256;
-    private const int StaticChunkSize = 256;
     private const int TileGridBytes = 4608;
     private const int InitialCapOpaque = 65536;
     private const int InitialCapAlpha = 16384;
@@ -78,17 +77,13 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     private nint[] camPtrs = new nint[3];
     private long[] camVas = new long[3];
 
-    // 常驻静态层（256-instance 空间分块 AABB）
+    // 常驻静态层（32x32 世界空间网格重排 + 精确桶 AABB）
     private nint staticBuf;
     private nint staticPtr;
     private long staticVa;
     private int staticCap;
     private int staticCount;
-    private int staticChunkCount;
-    private float[] staticChunkMinX = new float[0];
-    private float[] staticChunkMinY = new float[0];
-    private float[] staticChunkMaxX = new float[0];
-    private float[] staticChunkMaxY = new float[0];
+    private Gpu2DStaticGrid staticGrid = new Gpu2DStaticGrid();
     private bool staticEnabled = true;
     private bool tileGridReady;
 
@@ -692,14 +687,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
     public bool BeginStaticLayer(int maxInstances) {
         if (!this.IsHardwareReady() || maxInstances <= 0) { return false; }
         this.staticCount = 0;
-        this.staticChunkCount = 0;
-        int maxChunks = (maxInstances + D3D12Gpu2DDevice.StaticChunkSize - 1) / D3D12Gpu2DDevice.StaticChunkSize;
-        if (this.staticChunkMinX.Length < maxChunks) {
-            this.staticChunkMinX = new float[maxChunks];
-            this.staticChunkMinY = new float[maxChunks];
-            this.staticChunkMaxX = new float[maxChunks];
-            this.staticChunkMaxY = new float[maxChunks];
-        }
+        this.staticGrid.Reset();
         if (this.staticBuf != (nint)0 && this.staticCap >= maxInstances) { return this.staticPtr != (nint)0; }
         this.Flush();
         D3D12Gpu2DDevice.ComRelease(this.staticBuf); this.staticBuf = (nint)0; this.staticPtr = (nint)0; this.staticVa = 0L; this.staticCap = 0;
@@ -715,26 +703,12 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
         int idx = this.staticCount;
         D3D12Gpu2DDevice.WriteInstance64(this.staticPtr + (nint)((long)idx * 64L),
             x, y, w, h, u0, v0, u1, v1, rotCos, rotSin, depthZ, colorRgba, flags, elevation, param);
-        int ci = idx >> 8;
-        float pad = (w + h) * 0.5f;
-        float cx = x + w * 0.5f;
-        float cy = y + h * 0.5f - elevation;
-        float x0 = cx - pad; float x1 = cx + pad;
-        float y0 = cy - pad; float y1 = cy + pad;
-        if ((idx & 255) == 0) {
-            this.staticChunkMinX[ci] = x0; this.staticChunkMaxX[ci] = x1;
-            this.staticChunkMinY[ci] = y0; this.staticChunkMaxY[ci] = y1;
-            this.staticChunkCount = ci + 1;
-        } else {
-            if (x0 < this.staticChunkMinX[ci]) { this.staticChunkMinX[ci] = x0; }
-            if (x1 > this.staticChunkMaxX[ci]) { this.staticChunkMaxX[ci] = x1; }
-            if (y0 < this.staticChunkMinY[ci]) { this.staticChunkMinY[ci] = y0; }
-            if (y1 > this.staticChunkMaxY[ci]) { this.staticChunkMaxY[ci] = y1; }
-        }
         this.staticCount = idx + 1;
     }
 
-    public void EndStaticLayer() { }
+    public void EndStaticLayer() {
+        this.staticGrid.Build(this.staticPtr, this.staticCount);
+    }
     public void SetStaticLayerEnabled(bool enabled) { this.staticEnabled = enabled; }
 
     private static void WriteInstance64(nint dst, float x, float y, float w, float h,
@@ -981,33 +955,15 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
                         float vMinY = camY - 4.0f * invZoom;
                         float vMaxX = camX + (fw + 4.0f) * invZoom;
                         float vMaxY = camY + (fh + 4.0f) * invZoom;
-                        int runStart = -1;
-                        int runEnd = 0;
-                        for (int ci = 0; ci < this.staticChunkCount; ci = ci + 1) {
-                            bool vis = !(this.staticChunkMaxX[ci] < vMinX || this.staticChunkMinX[ci] > vMaxX
-                                      || this.staticChunkMaxY[ci] < vMinY || this.staticChunkMinY[ci] > vMaxY);
-                            if (vis) {
-                                int s = ci << 8;
-                                int e = s + D3D12Gpu2DDevice.StaticChunkSize;
-                                if (e > statInst) { e = statInst; }
-                                if (runStart < 0) { runStart = s; }
-                                runEnd = e;
-                            } else if (runStart >= 0) {
-                                int cnt = runEnd - runStart;
-                                if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.staticVa + (long)runStart * 64L); }
-                                NativeMemory.InvokeWithCC<int>("c", fnDraw, this.cmdList, 6, cnt, 0, 0);
-                                visibleStatInst = visibleStatInst + cnt;
-                                draws = draws + 1;
-                                runStart = -1;
-                            }
-                        }
-                        if (runStart >= 0) {
-                            int cnt = runEnd - runStart;
-                            if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.staticVa + (long)runStart * 64L); }
-                            NativeMemory.InvokeWithCC<int>("c", fnDraw, this.cmdList, 6, cnt, 0, 0);
-                            visibleStatInst = visibleStatInst + cnt;
+                        int runs = this.staticGrid.CullVisibleRuns(vMinX, vMinY, vMaxX, vMaxY);
+                        for (int r = 0; r < runs; r = r + 1) {
+                            int rs = this.staticGrid.RunStarts[r];
+                            int rc = this.staticGrid.RunCounts[r];
+                            if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.staticVa + (long)rs * 64L); }
+                            NativeMemory.InvokeWithCC<int>("c", fnDraw, this.cmdList, 6, rc, 0, 0);
                             draws = draws + 1;
                         }
+                        visibleStatInst = this.staticGrid.VisibleInstances;
                     }
                     if (this.opaqueCount > 0) {
                         if (fnSetSrv != (nint)0) { NativeMemory.InvokeWithCC<int>("c", fnSetSrv, this.cmdList, 1, this.opaqueVas[slot]); }
@@ -1067,7 +1023,7 @@ public class D3D12Gpu2DDevice : IGpu2DDevice {
 
     public void Dispose() {
         this.Flush();
-        D3D12Gpu2DDevice.ComRelease(this.staticBuf); this.staticBuf = (nint)0; this.staticPtr = (nint)0; this.staticCap = 0;
+        D3D12Gpu2DDevice.ComRelease(this.staticBuf); this.staticBuf = (nint)0; this.staticPtr = (nint)0; this.staticCap = 0; this.staticGrid.Reset();
         for (int i = 0; i < D3D12Gpu2DDevice.FrameSlots; i = i + 1) {
             D3D12Gpu2DDevice.ComRelease(this.solidBufs[i]); this.solidBufs[i] = (nint)0;
             D3D12Gpu2DDevice.ComRelease(this.opaqueBufs[i]); this.opaqueBufs[i] = (nint)0;

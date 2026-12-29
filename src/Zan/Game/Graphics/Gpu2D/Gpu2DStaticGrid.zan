@@ -1,0 +1,199 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+// 跨平台（Metal / D3D12 / Vulkan 共用）常驻静态层 32x32 世界空间网格打包与视锥剔除器：
+// - EndStaticLayer 时执行一次 O(N) 计数重排，将任意顺序写入（含 2:1 等距菱形按行写入）的 10w+ 瓦片
+//   按世界坐标紧密聚合到 32x32 空间桶中，并记录每个非空桶的精确世界 AABB
+// - 每帧 CullVisibleRuns 仅扫描非空桶（<= 1024 次 float 比较，< 2 微秒），
+//   并将相邻可见桶自动合并为连续偏移区间 [RunStarts[r], RunCounts[r])，大幅削减顶点空转与 DrawCall
+public class Gpu2DStaticGrid {
+    private const int GridCols = 32;
+    private const int GridRows = 32;
+    private const int NumCells = 32 * 32;
+
+    private int cellCount;
+    private int[] cellStart = new int[1024];
+    private int[] cellLen = new int[1024];
+    private float[] cellMinX = new float[1024];
+    private float[] cellMinY = new float[1024];
+    private float[] cellMaxX = new float[1024];
+    private float[] cellMaxY = new float[1024];
+
+    // 每帧剔除输出（预分配零 GC）
+    public int[] RunStarts = new int[1024];
+    public int[] RunCounts = new int[1024];
+    public int VisibleInstances;
+
+    public void Reset() {
+        this.cellCount = 0;
+        this.VisibleInstances = 0;
+    }
+
+    // 一次性 O(N) 原地空间网格重排（每实例 64B，rect=(x,y,w,h) 在 offset 0，elevation 在 offset 44）
+    public void Build(nint staticPtr, int count) {
+        this.cellCount = 0;
+        if (staticPtr == (nint)0 || count <= 0) { return; }
+
+        // Pass 0: 求整体世界中心范围
+        float allMinX = 1.0e30f;
+        float allMinY = 1.0e30f;
+        float allMaxX = -1.0e30f;
+        float allMaxY = -1.0e30f;
+        for (int i = 0; i < count; i = i + 1) {
+            nint p = staticPtr + (nint)((long)i * 64L);
+            float x = NativeMemory.At<float>(p, 0);
+            float y = NativeMemory.At<float>(p, 1);
+            float w = NativeMemory.At<float>(p, 2);
+            float h = NativeMemory.At<float>(p, 3);
+            float elev = NativeMemory.At<float>(p, 11);
+            float cx = x + w * 0.5f;
+            float cy = y + h * 0.5f - elev;
+            if (cx < allMinX) { allMinX = cx; }
+            if (cx > allMaxX) { allMaxX = cx; }
+            if (cy < allMinY) { allMinY = cy; }
+            if (cy > allMaxY) { allMaxY = cy; }
+        }
+
+        float spanX = allMaxX - allMinX;
+        float spanY = allMaxY - allMinY;
+        float invSpanX = spanX > 0.001f ? ((float)Gpu2DStaticGrid.GridCols / spanX) : 0.0f;
+        float invSpanY = spanY > 0.001f ? ((float)Gpu2DStaticGrid.GridRows / spanY) : 0.0f;
+
+        // Pass 1: 统计每格实例数
+        int[] counts = new int[Gpu2DStaticGrid.NumCells];
+        for (int i = 0; i < count; i = i + 1) {
+            nint p = staticPtr + (nint)((long)i * 64L);
+            float cx = NativeMemory.At<float>(p, 0) + NativeMemory.At<float>(p, 2) * 0.5f;
+            float cy = NativeMemory.At<float>(p, 1) + NativeMemory.At<float>(p, 3) * 0.5f - NativeMemory.At<float>(p, 11);
+            int gx = (int)((cx - allMinX) * invSpanX);
+            int gy = (int)((cy - allMinY) * invSpanY);
+            if (gx < 0) { gx = 0; } else if (gx >= Gpu2DStaticGrid.GridCols) { gx = Gpu2DStaticGrid.GridCols - 1; }
+            if (gy < 0) { gy = 0; } else if (gy >= Gpu2DStaticGrid.GridRows) { gy = Gpu2DStaticGrid.GridRows - 1; }
+            int cid = gy * Gpu2DStaticGrid.GridCols + gx;
+            counts[cid] = counts[cid] + 1;
+        }
+
+        // 前缀和
+        int[] offsets = new int[Gpu2DStaticGrid.NumCells];
+        int[] cursor = new int[Gpu2DStaticGrid.NumCells];
+        int running = 0;
+        for (int c = 0; c < Gpu2DStaticGrid.NumCells; c = c + 1) {
+            offsets[c] = running;
+            cursor[c] = running;
+            running = running + counts[c];
+        }
+
+        // Pass 2: 64B SIMD 散射到临时缓冲再整体拷回（0 残留内存）
+        long totalBytes = (long)count * 64L;
+        nint tmp = NativeMemory.Alloc((int)totalBytes);
+        if (tmp == (nint)0) {
+            // 内存不足时退化为单全量桶
+            this.cellStart[0] = 0;
+            this.cellLen[0] = count;
+            this.cellMinX[0] = allMinX - 1024.0f;
+            this.cellMinY[0] = allMinY - 1024.0f;
+            this.cellMaxX[0] = allMaxX + 1024.0f;
+            this.cellMaxY[0] = allMaxY + 1024.0f;
+            this.cellCount = 1;
+            return;
+        }
+
+        float[] bMinX = new float[Gpu2DStaticGrid.NumCells];
+        float[] bMinY = new float[Gpu2DStaticGrid.NumCells];
+        float[] bMaxX = new float[Gpu2DStaticGrid.NumCells];
+        float[] bMaxY = new float[Gpu2DStaticGrid.NumCells];
+        for (int c = 0; c < Gpu2DStaticGrid.NumCells; c = c + 1) {
+            bMinX[c] = 1.0e30f; bMinY[c] = 1.0e30f;
+            bMaxX[c] = -1.0e30f; bMaxY[c] = -1.0e30f;
+        }
+
+        for (int i = 0; i < count; i = i + 1) {
+            nint src = staticPtr + (nint)((long)i * 64L);
+            float x = NativeMemory.At<float>(src, 0);
+            float y = NativeMemory.At<float>(src, 1);
+            float w = NativeMemory.At<float>(src, 2);
+            float h = NativeMemory.At<float>(src, 3);
+            float elev = NativeMemory.At<float>(src, 11);
+            float pad = (w + h) * 0.5f;
+            float cx = x + w * 0.5f;
+            float cy = y + h * 0.5f - elev;
+            int gx = (int)((cx - allMinX) * invSpanX);
+            int gy = (int)((cy - allMinY) * invSpanY);
+            if (gx < 0) { gx = 0; } else if (gx >= Gpu2DStaticGrid.GridCols) { gx = Gpu2DStaticGrid.GridCols - 1; }
+            if (gy < 0) { gy = 0; } else if (gy >= Gpu2DStaticGrid.GridRows) { gy = Gpu2DStaticGrid.GridRows - 1; }
+            int cid = gy * Gpu2DStaticGrid.GridCols + gx;
+
+            float x0 = cx - pad; float x1 = cx + pad;
+            float y0 = cy - pad; float y1 = cy + pad;
+            if (x0 < bMinX[cid]) { bMinX[cid] = x0; }
+            if (x1 > bMaxX[cid]) { bMaxX[cid] = x1; }
+            if (y0 < bMinY[cid]) { bMinY[cid] = y0; }
+            if (y1 > bMaxY[cid]) { bMaxY[cid] = y1; }
+
+            int dstIdx = cursor[cid];
+            cursor[cid] = dstIdx + 1;
+            nint dst = tmp + (nint)((long)dstIdx * 64L);
+            NativeMemory.Copy(dst, src, 64);
+        }
+
+        NativeMemory.Copy(staticPtr, tmp, (int)totalBytes);
+        NativeMemory.Free(tmp);
+
+        // 压缩记录非空空间桶（按内存顺序递增，便于每帧相邻可见桶合并为单次 DrawCall）
+        int nc = 0;
+        for (int c = 0; c < Gpu2DStaticGrid.NumCells; c = c + 1) {
+            if (counts[c] > 0) {
+                this.cellStart[nc] = offsets[c];
+                this.cellLen[nc] = counts[c];
+                this.cellMinX[nc] = bMinX[c];
+                this.cellMinY[nc] = bMinY[c];
+                this.cellMaxX[nc] = bMaxX[c];
+                this.cellMaxY[nc] = bMaxY[c];
+                nc = nc + 1;
+            }
+        }
+        this.cellCount = nc;
+    }
+
+    // 视锥剔除 + 连续区间合并，返回合并后的 DrawCall 区间数量
+    public int CullVisibleRuns(float vMinX, float vMinY, float vMaxX, float vMaxY) {
+        int runs = 0;
+        int visInst = 0;
+        int runStart = -1;
+        int runEnd = 0;
+        int n = this.cellCount;
+        for (int i = 0; i < n; i = i + 1) {
+            bool vis = !(this.cellMaxX[i] < vMinX || this.cellMinX[i] > vMaxX
+                      || this.cellMaxY[i] < vMinY || this.cellMinY[i] > vMaxY);
+            if (vis) {
+                int s = this.cellStart[i];
+                int e = s + this.cellLen[i];
+                if (runStart < 0) {
+                    runStart = s;
+                    runEnd = e;
+                } else if (s == runEnd) {
+                    runEnd = e;
+                } else {
+                    int cnt = runEnd - runStart;
+                    this.RunStarts[runs] = runStart;
+                    this.RunCounts[runs] = cnt;
+                    runs = runs + 1;
+                    visInst = visInst + cnt;
+                    runStart = s;
+                    runEnd = e;
+                }
+            }
+        }
+        if (runStart >= 0) {
+            int cnt = runEnd - runStart;
+            this.RunStarts[runs] = runStart;
+            this.RunCounts[runs] = cnt;
+            runs = runs + 1;
+            visInst = visInst + cnt;
+        }
+        this.VisibleInstances = visInst;
+        return runs;
+    }
+}
