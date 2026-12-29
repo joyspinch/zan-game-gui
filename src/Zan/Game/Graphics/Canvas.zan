@@ -401,7 +401,32 @@ public class Canvas {
         if (key == null || key == "" || dw <= 0 || dh <= 0) { return; }
         nint bmp = ImageCacheEngine.Get(key);
         if (bmp == (nint)0) { return; }
-        Canvas.BlitPixels(this.surfaceId, bmp, dx, dy, dw, dh);
+        PaintContext? p = this.ctx;
+        if (p == null) { return; }
+        int ps = sizeof(nint);
+        nint pxPtr = new Span<nint>(bmp, 1)[0];
+        int bw = new Span<int>(bmp + (nint)ps, 1)[0];
+        int bh = new Span<int>(bmp + (nint)(ps + 4), 1)[0];
+        int stride = new Span<int>(bmp + (nint)(ps + 8), 1)[0];
+        if (pxPtr == (nint)0 || bw <= 0 || bh <= 0 || stride < bw) { return; }
+        int rx = sx < 0 ? 0 : sx;
+        int ry = sy < 0 ? 0 : sy;
+        int rw = sw > 0 ? sw : bw;
+        int rh = sh > 0 ? sh : bh;
+        if (rx >= bw || ry >= bh) { return; }
+        if (rx + rw > bw) { rw = bw - rx; }
+        if (ry + rh > bh) { rh = bh - ry; }
+        if (rw <= 0 || rh <= 0) { return; }
+        int[] pixels = new int[rw * rh];
+        for (int row = 0; row < rh; row = row + 1) {
+            Span<int> srcRow = new Span<int>(pxPtr + (nint)((long)(ry + row) * (long)stride * 4L), stride);
+            int dstOff = row * rw;
+            for (int col = 0; col < rw; col = col + 1) {
+                pixels[dstOff + col] = srcRow[rx + col];
+            }
+        }
+        ImageData img = new ImageData(rw, rh, pixels);
+        p.DrawImage(this.originX + dx, this.originY + dy, dw, dh, img);
     }
 
     public void BlitSurface(Canvas? src, int dx, int dy, int sx, int sy, int sw, int sh) { }

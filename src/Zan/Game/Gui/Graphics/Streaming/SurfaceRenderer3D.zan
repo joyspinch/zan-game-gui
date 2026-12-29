@@ -19,6 +19,7 @@ public sealed class SurfaceRenderer3D {
     }
 
     public void Close() {
-        if (this.Output != null) { this.Output.Destroy(); this.Output = null; }
+        Canvas? outCanvas = this.Output;
+        if (outCanvas != null) { outCanvas.Destroy(); this.Output = null; }
     }
 }
