@@ -1,0 +1,112 @@
+using System.Collections.Generic;
+using Zan.Game.Graphics;
+using Zan.Game.Render3D;
+
+namespace Zan.Game.Assets;
+
+// 将 GltfModel 实例化为可直接交给 RenderPlan + Renderer3D 渲染的场景树（依赖 Canvas 网格上传）。
+public static class GltfSceneBuilder {
+    public static SceneNode InstantiateScene(GltfModel model, Canvas canvas, string keyPrefix) {
+        SceneNode root = new SceneNode("gltf_root");
+        if (model == null || canvas == null) { return root; }
+        string pfx = (keyPrefix == null || keyPrefix == "") ? "gltf" : keyPrefix;
+        List<string> matTexKeys = new List<string>();
+        List<string> matNormKeys = new List<string>();
+        List<string> matOrmKeys = new List<string>();
+        List<string> matEmissiveKeys = new List<string>();
+        for (int i = 0; i < model.Materials.Count; i = i + 1) {
+            matTexKeys.Add(model.RegisterMaterialBaseColorTexture(i, pfx));
+            matNormKeys.Add(model.RegisterMaterialNormalTexture(i, pfx));
+            matOrmKeys.Add(model.RegisterMaterialOrmTexture(i, pfx));
+            matEmissiveKeys.Add(model.RegisterMaterialEmissiveTexture(i, pfx));
+        }
+        int[] primHandles = new int[model.Primitives.Count];
+        Material[] primMats = new Material[model.Primitives.Count];
+        for (int i = 0; i < model.Primitives.Count; i = i + 1) {
+            GltfPrimitive gp = model.Primitives[i];
+            if (gp == null) { continue; }
+            int handle = gp.IsSkinned
+                ? canvas.MeshUploadSkinned(gp.SkinnedMesh)
+                : canvas.MeshUpload(gp.Mesh);
+            primHandles[i] = handle;
+            Material mat = new Material();
+            if (gp.MaterialIndex >= 0 && gp.MaterialIndex < model.Materials.Count) {
+                GltfMaterial gm = model.Materials[gp.MaterialIndex];
+                mat.Red = gm.BaseColorR;
+                mat.Green = gm.BaseColorG;
+                mat.Blue = gm.BaseColorB;
+                mat.Alpha = gm.BaseColorA;
+                mat.Metallic = gm.MetallicFactor;
+                mat.Roughness = gm.RoughnessFactor;
+                mat.EmissiveRed = gm.EmissiveR;
+                mat.EmissiveGreen = gm.EmissiveG;
+                mat.EmissiveBlue = gm.EmissiveB;
+                mat.TextureKey = matTexKeys[gp.MaterialIndex];
+                mat.NormalMapKey = matNormKeys[gp.MaterialIndex];
+                mat.NormalScale = gm.NormalScale;
+                mat.OrmMapKey = matOrmKeys[gp.MaterialIndex];
+                mat.AoStrength = gm.OcclusionStrength;
+                mat.EmissiveMapKey = matEmissiveKeys[gp.MaterialIndex];
+                mat.CullMode = gm.DoubleSided ? 0 : 1;
+                if (gm.AlphaMode == "MASK") { mat.AlphaCutoff = gm.AlphaCutoff > 0.0f ? gm.AlphaCutoff : 0.5f; }
+            }
+            primMats[i] = mat;
+        }
+
+        bool anyMeshNode = false;
+        for (int ni = 0; ni < model.Nodes.Count; ni = ni + 1) {
+            if (model.Nodes[ni].MeshIndex >= 0) { anyMeshNode = true; break; }
+        }
+        if (anyMeshNode) {
+            SceneNode[] sceneNodes = new SceneNode[model.Nodes.Count];
+            for (int ni = 0; ni < model.Nodes.Count; ni = ni + 1) {
+                GltfSceneNode gn = model.Nodes[ni];
+                SceneNode sn = new SceneNode(gn.Name != "" ? gn.Name : ("node_" + ni.ToString()));
+                sn.Local = gn.LocalTransform;
+                if (gn.MeshIndex >= 0) {
+                    for (int pi = 0; pi < model.Primitives.Count; pi = pi + 1) {
+                        GltfPrimitive gp = model.Primitives[pi];
+                        if (gp != null && gp.MeshIndex == gn.MeshIndex && primHandles[pi] > 0) {
+                            SceneNode leaf = new SceneNode(gp.MeshName != "" ? gp.MeshName : ("prim_" + pi.ToString()));
+                            leaf.MeshKey = primHandles[pi];
+                            leaf.IsSkinned = gp.IsSkinned;
+                            if (gp.IsSkinned) { leaf.Skeleton = model.Skeleton; }
+                            leaf.BoundsRadius = gp.BoundsRadius > 0.001f ? gp.BoundsRadius : 1.0f;
+                            leaf.Material = primMats[pi];
+                            if (gp.MaterialIndex >= 0 && gp.MaterialIndex < model.Materials.Count) {
+                                GltfMaterial gm = model.Materials[gp.MaterialIndex];
+                                if (gm.AlphaMode == "BLEND" || gm.BaseColorA < 0.99f) { leaf.Layer = 1; leaf.CastShadow = false; }
+                            }
+                            sn.AddChild(leaf);
+                        }
+                    }
+                }
+                sceneNodes[ni] = sn;
+            }
+            for (int ni = 0; ni < model.Nodes.Count; ni = ni + 1) {
+                int p = model.Nodes[ni].ParentIndex;
+                if (p >= 0 && p < model.Nodes.Count) {
+                    sceneNodes[p].AddChild(sceneNodes[ni]);
+                } else { root.AddChild(sceneNodes[ni]); }
+            }
+            return root;
+        }
+
+        for (int i = 0; i < model.Primitives.Count; i = i + 1) {
+            GltfPrimitive gp = model.Primitives[i];
+            if (gp == null || primHandles[i] <= 0) { continue; }
+            SceneNode node = new SceneNode(gp.MeshName != "" ? gp.MeshName : ("prim_" + i.ToString()));
+            node.MeshKey = primHandles[i];
+            node.IsSkinned = gp.IsSkinned;
+            if (gp.IsSkinned) { node.Skeleton = model.Skeleton; }
+            node.BoundsRadius = gp.BoundsRadius > 0.001f ? gp.BoundsRadius : 1.0f;
+            node.Material = primMats[i];
+            if (gp.MaterialIndex >= 0 && gp.MaterialIndex < model.Materials.Count) {
+                GltfMaterial gm = model.Materials[gp.MaterialIndex];
+                if (gm.AlphaMode == "BLEND" || gm.BaseColorA < 0.99f) { node.Layer = 1; node.CastShadow = false; }
+            }
+            root.AddChild(node);
+        }
+        return root;
+    }
+}
