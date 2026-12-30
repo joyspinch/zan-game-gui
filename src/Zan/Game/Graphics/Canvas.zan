@@ -11,6 +11,9 @@ internal sealed class CanvasSurfaceSlot {
     public int OriginY;
     public int Width;
     public int Height;
+    public int[]? HeadlessPixels;
+    public int HeadlessW;
+    public int HeadlessH;
 }
 
 // Zan.Game 统一 2D/3D 游戏画布（直驱 Zan.Gui PaintContext + ImageData，零 v1 GuiRuntime 依赖）。
@@ -66,6 +69,7 @@ public class Canvas {
     public int Width() { return this.width; }
     public int Height() { return this.height; }
     public PaintContext? PaintCtx() { return this.ctx; }
+    public int GetPixel(int x, int y) { return Canvas.ReadPixel(this.surfaceId, x, y); }
 
     public bool Resize(int w, int h) {
         if (w <= 0 || h <= 0) { return false; }
@@ -79,6 +83,8 @@ public class Canvas {
         Canvas.UnbindSurface(this.surfaceId);
         this.ctx = null;
     }
+
+    public static void SetBackend(int mode) { }
 
     public static string Backend() {
 #if ((MACOS || IOS) && ARM64) || WINDOWS
@@ -126,6 +132,17 @@ public class Canvas {
         return w > 0 && h > 0;
     }
 
+    public static int ReadPixel(int surfaceId, int x, int y) {
+        Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
+        if (map == null || !map.ContainsKey(surfaceId)) { return 0; }
+        CanvasSurfaceSlot slot = map[surfaceId];
+        int[]? px = slot.HeadlessPixels;
+        if (px == null || x < 0 || y < 0 || x >= slot.HeadlessW || y >= slot.HeadlessH) { return 0; }
+        int idx = y * slot.HeadlessW + x;
+        if (idx < 0 || idx >= px.Length) { return 0; }
+        return px[idx];
+    }
+
     public static nint SurfaceBitmap(int surfaceId) { return (nint)0; }
 
     public static void BlitPixels(int surfaceId, nint nativeBitmap, int dx, int dy, int dw, int dh) {
@@ -133,8 +150,6 @@ public class Canvas {
         Dictionary<int, CanvasSurfaceSlot>? map = Canvas.surfaces;
         if (map == null || !map.ContainsKey(surfaceId)) { return; }
         CanvasSurfaceSlot slot = map[surfaceId];
-        PaintContext? p = slot.Ctx;
-        if (p == null) { return; }
         int ps = sizeof(nint);
         nint pxPtr = new Span<nint>(nativeBitmap, 1)[0];
         int bw = new Span<int>(nativeBitmap + (nint)ps, 1)[0];
@@ -149,6 +164,11 @@ public class Canvas {
                 pixels[dstOff + col] = srcRow[col];
             }
         }
+        slot.HeadlessPixels = pixels;
+        slot.HeadlessW = bw;
+        slot.HeadlessH = bh;
+        PaintContext? p = slot.Ctx;
+        if (p == null) { return; }
         ImageData img = new ImageData(bw, bh, pixels);
         p.DrawImage(slot.OriginX + dx, slot.OriginY + dy, dw, dh, img);
     }
@@ -199,6 +219,11 @@ public class Canvas {
     public static int FontHeight(int fontSize) {
         int fs = fontSize > 0 ? fontSize : 14;
         return fs + 4;
+    }
+
+    public static int ImageRegisterArgb(string key, int[] argb, int w, int h) {
+        if (key == null || key == "" || argb == null || w <= 0 || h <= 0 || argb.Length < w * h) { return 0; }
+        return ImageCacheEngine.RegisterArgb(key, (nint)argb, w, h, w);
     }
 
     public static int ImageLoadMem(string key, byte[] bytes, int len) {
