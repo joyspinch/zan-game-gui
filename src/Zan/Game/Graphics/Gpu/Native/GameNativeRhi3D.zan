@@ -12,7 +12,7 @@ namespace Zan.Game.Graphics.Gpu.Native;
 // 直接复用 GuiRuntime 原生设备句柄与 UniversalRenderer3D，经 BlitExternalGpuTexture 零拷贝合成回 2D 表面，
 // 零 OpenGL 符号、零 Metal/D3D12 -> GL 降级切换。
 internal static class GameNativeRhi3D {
-    private static UniversalRenderer3D uni;
+    private static UniversalRenderer3D? uni;
     private static int uniW;
     private static int uniH;
     private static nint uniSharedDev;
@@ -107,7 +107,7 @@ internal static class GameNativeRhi3D {
         for (int i = 0; i < meshList.Count; i = i + 1) {
             NativeMeshSlot3D m = meshList[i];
             if (m != null && m.Verts48 != (nint)0 && m.IndicesU32 != (nint)0) {
-                m.UniHandle = uni.CreateMesh(m.Verts48, m.VertexCount, m.IndicesU32, m.IndexCount);
+                m.UniHandle = uni!.CreateMesh(m.Verts48, m.VertexCount, m.IndicesU32, m.IndexCount);
             }
         }
         return true;
@@ -187,7 +187,7 @@ internal static class GameNativeRhi3D {
 
     public static void DeleteMesh(int surfaceId, int id) {
         if (id <= 0 || meshMap == null) { return; }
-        NativeMeshSlot3D m = null;
+        NativeMeshSlot3D m;
         if (!meshMap.TryGetValue(id, out m) || m == null) { return; }
         if (uni != null && uni.IsReady && m.UniHandle > 0L) { uni.DestroyMesh(m.UniHandle); }
         DiagMeshBytes = DiagMeshBytes - ((long)m.VertexCount * 48L + (long)m.IndexCount * 4L);
@@ -433,7 +433,7 @@ internal static class GameNativeRhi3D {
         if (mvpPtr == (nint)0 || meshId <= 0 || surfaceId <= 0) { return 0; }
         int w; int h;
         if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
-        NativeMeshSlot3D m = null;
+        NativeMeshSlot3D m;
         if (!meshMap.TryGetValue(meshId, out m) || m == null) { return 0; }
         bool autoFlush = !frameActive && !batchActive;
         if (autoFlush) { ResetFrameRecording(surfaceId); }
@@ -504,7 +504,7 @@ internal static class GameNativeRhi3D {
         if (surfaceId <= 0 || instances == (nint)0 || count <= 0 || meshId <= 0) { return 0; }
         int w; int h;
         if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
-        NativeMeshSlot3D m = null;
+        NativeMeshSlot3D m;
         if (!meshMap.TryGetValue(meshId, out m) || m == null) { return 0; }
         long mh = ResolveMeshHandle(m, false);
         if (mh <= 0L) { return 0; }
@@ -549,7 +549,7 @@ internal static class GameNativeRhi3D {
         if (surfaceId <= 0 || vp == (nint)0 || instances == (nint)0 || count <= 0 || meshId <= 0) { return 0; }
         int w; int h;
         if (!EnsureRenderer(surfaceId, out w, out h)) { return 0; }
-        NativeMeshSlot3D m = null;
+        NativeMeshSlot3D m;
         if (!meshMap.TryGetValue(meshId, out m) || m == null) { return 0; }
         long mh = ResolveMeshHandle(m, false);
         if (mh <= 0L) { return 0; }

@@ -24,17 +24,17 @@ public class SpriteBatch : IDisposable {
     private int glowCount;
 
     // SOA 命令缓冲：x/y 定位；w/h 是矩形尺寸，圆盘/光晕复用 w=半径
-    public int[] cmdType;
-    public int[] cmdX;
-    public int[] cmdY;
-    public int[] cmdW;
-    public int[] cmdH;
-    public int[] cmdR;
-    public int[] cmdG;
-    public int[] cmdB;
-    public int[] cmdA;
+    public int[] cmdType = new int[0];
+    public int[] cmdX = new int[0];
+    public int[] cmdY = new int[0];
+    public int[] cmdW = new int[0];
+    public int[] cmdH = new int[0];
+    public int[] cmdR = new int[0];
+    public int[] cmdG = new int[0];
+    public int[] cmdB = new int[0];
+    public int[] cmdA = new int[0];
 
-    public Canvas canvas;
+    public Canvas? canvas;
     public bool inBatch;
     public int drawCalls;  // End() 实际提交的类型组数（0..3）
     public int globalAlpha;  // 0..255
@@ -231,15 +231,15 @@ public class SpriteBatch : IDisposable {
             }
 
             if (nr > 0 && this.bufRects != (nint)0) {
-                this.canvas.FillRects(this.bufRects, nr);
+                this.canvas!.FillRects(this.bufRects, nr);
                 this.drawCalls = this.drawCalls + 1;
             }
             if (nb > 0 && this.bufBalls != (nint)0) {
-                this.canvas.FillCircles(this.bufBalls, nb);
+                this.canvas!.FillCircles(this.bufBalls, nb);
                 this.drawCalls = this.drawCalls + 1;
             }
             if (ng > 0 && this.bufGlows != (nint)0) {
-                this.canvas.FillRadials(this.bufGlows, ng);
+                this.canvas!.FillRadials(this.bufGlows, ng);
                 this.drawCalls = this.drawCalls + 1;
             }
         }

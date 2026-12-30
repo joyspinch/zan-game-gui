@@ -24,7 +24,7 @@ public class SpriteBatch {
     }
 
     // 分配可容纳 capSprites 个精灵的批缓冲。
-    public static SpriteBatch Create(int capSprites) {
+    public static SpriteBatch? Create(int capSprites) {
         if (capSprites <= 0 || (long)capSprites * 40L > (long)int.MaxValue) { return null; }
         nint mem = NativeMemory.Alloc(capSprites * 40);
         if (mem == 0) { return null; }

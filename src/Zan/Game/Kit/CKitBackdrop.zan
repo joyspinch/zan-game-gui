@@ -67,7 +67,7 @@ public class CKitBackdrop {
         if (c == null || path == null) { return; }
         if (dw <= 0 || dh <= 0) { return; }
         // 素材缺失：TryBlitSource 内置正负缓存，避免每帧 File.Exists 与二次查表。
-        string src = CDraw.TryBlitSource(c, path);
+        string? src = CDraw.TryBlitSource(c, path);
         if (src == null) { return; }
         int iw = Canvas.ImageWidth(src);
         int ih = Canvas.ImageHeight(src);

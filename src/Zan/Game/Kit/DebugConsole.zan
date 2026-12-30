@@ -176,7 +176,7 @@ public class DebugConsole {
         for (int i = 1; i < tokens.Count; i = i + 1) { args.Add(tokens[i]); }
 
         // 查找匹配指令
-        IDebugCommandHandler target = null;
+        IDebugCommandHandler? target = null;
         for (int i = 0; i < commands.Count; i = i + 1) {
             if (commands[i].name == cmdName) { target = commands[i].handler; break; }
         }

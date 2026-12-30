@@ -328,7 +328,7 @@ public class MobileHudOverlay {
             VirtualStick st = pad.PrimaryStick();
             if (st != null) { halfW = st.Radius + 8.0f; halfH = st.Radius + 8.0f; }
         } else {
-            TouchButton sb = pad.Button(ed.SelectedId);
+            TouchButton? sb = pad.Button(ed.SelectedId);
             if (sb != null) { halfW = sb.W * 0.5f + 7.0f; halfH = sb.H * 0.5f + 7.0f; }
         }
         int bx0 = CDraw.MapX((int)(scx - halfW));

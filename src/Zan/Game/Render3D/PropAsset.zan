@@ -10,7 +10,7 @@ namespace Zan.Game.Render3D;
 // 一件 GLB 道具：CPU 侧模型与包围盒；上传后按图元记录网格与 PBR 贴图；Instances 为摆放实例。
 public class PropAsset {
     public string Name;
-    public GltfModel Model;
+    public GltfModel? Model;
     public bool Uploaded;
     public List<int> MeshIds;
     public List<PbrMaterial> Materials;
@@ -22,14 +22,14 @@ public class PropAsset {
     public int MaxAlbedoDim;
     public int MaxAuxDim;
     // 预缓存每个摆放实例的世界包围球 [wx, wy, wz, wr]，消除每帧剔除循环中的矩阵乘法与 Sqrt。
-    private float[] WorldSpheres;
+    private float[] WorldSpheres = new float[0];
     private int CachedSpheresCount;
     internal float MaxWorldRadius;
-    private InstanceBuffer cachedSource;
+    private InstanceBuffer? cachedSource;
     private int cachedReset;
     private float cachedX; private float cachedY; private float cachedZ; private float cachedRadius;
     private const int BlockSize = 64;
-    private float[] blocks;
+    private float[] blocks = new float[0];
     private int cacheHits;
     private bool blocksReady;
 
@@ -168,7 +168,7 @@ public class PropAsset {
     }
 
     // frustum 为空时跳过视锥判断。distanceScale <= 0 时跳过距离判断。
-    public void SelectVisible(InstanceBatch output, Frustum3D frustum, float camX, float camY, float camZ, float distanceScale) {
+    public void SelectVisible(InstanceBatch output, Frustum3D? frustum, float camX, float camY, float camZ, float distanceScale) {
         output.Begin(this.Instances);
         int count = this.Instances.Count;
         if (count == 0) { return; }
@@ -207,7 +207,7 @@ public class PropAsset {
                     testDistance = PropAsset.TooFar(lr, fx * fx + fy * fy + fz * fz, small, medium, large, cullLarge);
                 }
                 if (testFrustum) {
-                    int state = frustum.ClassifySpheres(lx, ly, lz, lr, hx, hy, hz, hr);
+                    int state = frustum!.ClassifySpheres(lx, ly, lz, lr, hx, hy, hz, hr);
                     if (state < 0) {
                         if (run > 0) { output.AppendRange(start - run, run); run = 0; }
                         continue;
@@ -221,7 +221,7 @@ public class PropAsset {
                 int lim4 = end - 3;
                 while (j < lim4) {
                     int o0 = j * 4;
-                    int vis = frustum.TestSpheres4(
+                    int vis = frustum!.TestSpheres4(
                         Vector128.Create(sp[o0], sp[o0 + 4], sp[o0 + 8], sp[o0 + 12]),
                         Vector128.Create(sp[o0 + 1], sp[o0 + 5], sp[o0 + 9], sp[o0 + 13]),
                         Vector128.Create(sp[o0 + 2], sp[o0 + 6], sp[o0 + 10], sp[o0 + 14]),
@@ -257,7 +257,7 @@ public class PropAsset {
                     float dx = wx - camX; float dy = wy - camY; float dz = wz - camZ;
                     ok = !PropAsset.TooFar(wr, dx * dx + dy * dy + dz * dz, small, medium, large, cullLarge);
                 }
-                if (ok && testFrustum && !frustum.TestSphere(wx, wy, wz, wr)) { ok = false; }
+                if (ok && testFrustum && !frustum!.TestSphere(wx, wy, wz, wr)) { ok = false; }
                 if (ok) { run = run + 1; }
                 else if (run > 0) { output.AppendRange(j - run, run); run = 0; }
             }

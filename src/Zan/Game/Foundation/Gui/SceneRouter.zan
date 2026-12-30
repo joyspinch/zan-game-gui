@@ -85,7 +85,7 @@ public class SceneRouter : IGuiHostLoop {
         if (cur != null) { cur.Update(deltaMilliseconds); }
     }
 
-    public void Render(GuiHost host, Canvas c, double alpha) {
+    public void Render(GuiHost host, Canvas? c, double alpha) {
         HtmlScene? cur = this.current;
         if (cur != null) { cur.Render(c, alpha); }
     }

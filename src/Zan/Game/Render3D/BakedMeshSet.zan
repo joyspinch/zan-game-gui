@@ -10,7 +10,7 @@ public class BakedMeshSet {
     private List<int> meshIds;
     private List<PbrMaterial> mats;
     private List<float> bounds;
-    private Frustum3D drawFrustum;
+    private Frustum3D? drawFrustum;
     private List<Mesh3D> pending;
     private List<PbrMaterial> pendingMats;
     private List<float> pendingBounds;
@@ -72,12 +72,12 @@ public class BakedMeshSet {
     public void Draw(Canvas c, Mat4 vp) {
         this.Upload(c);
         if (this.drawFrustum == null) { this.drawFrustum = new Frustum3D(); }
-        bool hasFr = this.drawFrustum.UpdateFromVp(vp);
+        bool hasFr = this.drawFrustum!.UpdateFromVp(vp);
         Mat4 id = Mat4.Identity();
-        PbrMaterial last = null;
+        PbrMaterial? last = null;
         for (int i = 0; i < this.meshIds.Count; i = i + 1) {
             int o = i * 6;
-            if (hasFr && !this.drawFrustum.TestAabb(this.bounds[o], this.bounds[o + 1], this.bounds[o + 2], this.bounds[o + 3], this.bounds[o + 4], this.bounds[o + 5])) { continue; }
+            if (hasFr && !this.drawFrustum!.TestAabb(this.bounds[o], this.bounds[o + 1], this.bounds[o + 2], this.bounds[o + 3], this.bounds[o + 4], this.bounds[o + 5])) { continue; }
             PbrMaterial m = this.mats[i];
             if (m != last) { m.Bind(c); last = m; }
             c.DrawMesh3DEx(this.meshIds[i], vp, id, unchecked((int)0xFFFFFFFF), m.Albedo);

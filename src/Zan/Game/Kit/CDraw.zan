@@ -52,12 +52,12 @@ public class CDraw {
     // 缩放不裁剪），故无黑边。帧首整块铺 marginColor 打底（延展边、
     // 换面首帧不至于露垃圾），模板随后按 stageW/stageH 满画。指针
     // 坐标用 UnmapX/UnmapY 换回。GuiHost 每帧调用。
-    public static void StageViewport(Canvas c, int contentTopPx, int designW,
+    public static void StageViewport(Canvas? c, int contentTopPx, int designW,
                               int designH, int marginColor) {
         if (designW < 1) { designW = 1; }
         if (designH < 1) { designH = 1; }
-        int cw = c.Width();
-        int chh = c.Height() - contentTopPx;
+        int cw = c!.Width();
+        int chh = c!.Height() - contentTopPx;
         if (cw < 1 || chh < 1) {
             CDraw.vpS = 65536;
             CDraw.vpX = 0;
@@ -76,7 +76,7 @@ public class CDraw {
         CDraw.vpY = contentTopPx;
         CDraw.stageW = (int)(((long)cw * 65536L) / sLong);
         CDraw.stageH = (int)(((long)chh * 65536L) / sLong);
-        c.ClearRect(0, contentTopPx, cw, chh, marginColor);
+        c!.ClearRect(0, contentTopPx, cw, chh, marginColor);
     }
 
     // 画布颜色是 0xAARRGGBB。
@@ -107,8 +107,8 @@ public class CDraw {
     // 使用 BlitSourceEntry 强类型实体消除 blitSrcPaths/blitSrcKeys 平行列表反模式。
     // 增加最后命中指针缓存，同图源连续贴图 O(1) 单周期返回。
     private static Dictionary<string, string> blitSources;
-    private static string lastSrcPath;
-    private static string lastSrcKey;
+    private static string? lastSrcPath;
+    private static string? lastSrcKey;
 
     // 内嵌兜底解析出来的键形如 "mem:assets/x.png"，画布直接认这种键。
     // 已经在内存里的键不要再当文件名去读——那会抛 FileNotFoundException。
@@ -132,7 +132,7 @@ public class CDraw {
 
     private const long MaxImageFileBytes = 134217728L; // 128 MiB
 
-    private static byte[] ReadImageBounded(string path) {
+    private static byte[]? ReadImageBounded(string path) {
         if (path == null || path == "") { return null; }
         try {
             if (File.zan_embed_has(path) == 0) {
@@ -146,7 +146,7 @@ public class CDraw {
         } catch (Exception) { return null; }
     }
 
-    public static string BlitSource(Canvas c, string path) {
+    public static string? BlitSource(Canvas c, string path) {
         if (path == null) { return null; }
         if (CDraw.IsMemKey(path)) { return path; }
         if (path == CDraw.lastSrcPath && CDraw.lastSrcKey != "") { return CDraw.lastSrcKey; }
@@ -157,7 +157,7 @@ public class CDraw {
             CDraw.lastSrcKey = cached;
             return cached;
         }
-        byte[] b = CDraw.ReadImageBounded(path);
+        byte[]? b = CDraw.ReadImageBounded(path);
         if (b == null) { return null; }
         string key = "mem:" + path;
         Canvas.ImageLoadMem(key, b, b.Length);
@@ -168,7 +168,7 @@ public class CDraw {
     }
 
     // 尝试解析贴图源键（含负缓存）：缺失文件记为空串，避免每帧重复 File.Exists 系统调用与二次查表。
-    public static string TryBlitSource(Canvas c, string path) {
+    public static string? TryBlitSource(Canvas c, string path) {
         if (path == null || path == "") { return null; }
         if (CDraw.IsMemKey(path)) { return path; }
         if (path == CDraw.lastSrcPath) { return CDraw.lastSrcKey != "" ? CDraw.lastSrcKey : null; }
@@ -179,7 +179,7 @@ public class CDraw {
             CDraw.lastSrcKey = cached;
             return cached != "" ? cached : null;
         }
-        byte[] b = CDraw.ReadImageBounded(path);
+        byte[]? b = CDraw.ReadImageBounded(path);
         if (b == null) {
             CDraw.blitSources[path] = "";
             CDraw.lastSrcPath = path;
@@ -198,18 +198,18 @@ public class CDraw {
     // Canvas.ImageWidth(path)——那只认磁盘，发布后资源在 exe 里时返回 0，
     // 按尺寸算布局的绘制（cover 铺底、等比标题图）会整张跳过。
     public static int ImageWidth(Canvas c, string path) {
-        string src = CDraw.BlitSource(c, path);
+        string? src = CDraw.BlitSource(c, path);
         return src == null ? 0 : Canvas.ImageWidth(src);
     }
 
     public static int ImageHeight(Canvas c, string path) {
-        string src = CDraw.BlitSource(c, path);
+        string? src = CDraw.BlitSource(c, path);
         return src == null ? 0 : Canvas.ImageHeight(src);
     }
 
     // 按路径缩放绘制整幅图片（解码缓存由画布持有）。
     public static void BlitImage(Canvas c, string path, int dx, int dy, int dw, int dh) {
-        string src = CDraw.BlitSource(c, path);
+        string? src = CDraw.BlitSource(c, path);
         if (src == null) { return; }
         c.BlitImage(src, MapX(dx + originX), MapY(dy + originY),
                     MapW(dw), MapW(dh), 0, 0, 0, 0);
@@ -238,7 +238,7 @@ public class CDraw {
     // 指向一个不存在的函数），于是被一批 worker 当成真 API 抄了下去。
     public static void BlitImageSrc(Canvas c, string path, int dx, int dy, int dw, int dh,
                                     int sx, int sy, int sw, int sh) {
-        string src = CDraw.BlitSource(c, path);
+        string? src = CDraw.BlitSource(c, path);
         if (src == null) { return; }
         CDraw.BlitImageSrcKey(c, src, dx, dy, dw, dh, sx, sy, sw, sh);
     }

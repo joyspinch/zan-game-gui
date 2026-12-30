@@ -18,8 +18,8 @@ public class MeshBatch {
     nint buf;
     int capInstances;
     int count;
-    int[] meshIds;
-    int[] texIds;
+    int[]? meshIds = new int[0];
+    int[]? texIds = new int[0];
     List<string> texKeys;
     Dict<string, int> texLookup;
     int lastTexKey;
@@ -27,12 +27,12 @@ public class MeshBatch {
     Vector128 lastTintVec;
     bool hasLastTint;
     nint sortBuf;
-    int[] groupNext;
-    int[] groupHead;
-    int[] groupMesh;
-    int[] groupTex;
-    int[] groupCount;
-    Dict<long, int> groupLookup;
+    int[]? groupNext = new int[0];
+    int[]? groupHead = new int[0];
+    int[]? groupMesh = new int[0];
+    int[]? groupTex = new int[0];
+    int[]? groupCount = new int[0];
+    Dict<long, int>? groupLookup;
 
     private MeshBatch() {
         this.buf = 0;
@@ -47,7 +47,7 @@ public class MeshBatch {
     }
 
     // 分配可容纳 capInstances 个实例的批缓冲。
-    public static MeshBatch Create(int capInstances) {
+    public static MeshBatch? Create(int capInstances) {
         if (capInstances <= 0) { return null; }
         MeshBatch mb = new MeshBatch();
         mb.buf = NativeMemory.Alloc((long)capInstances * 80L);
@@ -152,17 +152,17 @@ public class MeshBatch {
             int t = byTex ? this.texIds[i] : 0;
             if (m != prevMesh || t != prevTex) {
                 if (this.groupLookup == null) { this.groupLookup = new Dict<long, int>(); }
-                this.groupLookup.Clear();
+                this.groupLookup!.Clear();
                 long prevKey = ((long)prevMesh << 32) | (uint)prevTex;
-                this.groupLookup.Add(prevKey, 1);
+                this.groupLookup!.Add(prevKey, 1);
                 for (int k = i; k < this.count; k = k + 1) {
                     int km = this.meshIds[k];
                     int kt = byTex ? this.texIds[k] : 0;
                     if (km == prevMesh && kt == prevTex) { continue; }
                     long key = ((long)km << 32) | (uint)kt;
                     int dummy = 0;
-                    if (this.groupLookup.TryGetValue(key, out dummy)) { return true; }
-                    this.groupLookup.Add(key, 1);
+                    if (this.groupLookup!.TryGetValue(key, out dummy)) { return true; }
+                    this.groupLookup!.Add(key, 1);
                     prevMesh = km;
                     prevTex = kt;
                 }
@@ -183,17 +183,17 @@ public class MeshBatch {
             this.groupCount = new int[this.capInstances];
         }
         if (this.groupLookup == null) { this.groupLookup = new Dict<long, int>(); }
-        this.groupLookup.Clear();
+        this.groupLookup!.Clear();
         int numGroups = 0;
         for (int i = this.count - 1; i >= 0; i = i - 1) {
             int m = this.meshIds[i];
             int t = byTex ? this.texIds[i] : 0;
             long key = ((long)m << 32) | (uint)t;
             int g = 0;
-            if (!this.groupLookup.TryGetValue(key, out g)) {
+            if (!this.groupLookup!.TryGetValue(key, out g)) {
                 g = numGroups;
                 numGroups = numGroups + 1;
-                this.groupLookup.Add(key, g);
+                this.groupLookup!.Add(key, g);
                 this.groupMesh[g] = m;
                 this.groupTex[g] = t;
                 this.groupHead[g] = -1;

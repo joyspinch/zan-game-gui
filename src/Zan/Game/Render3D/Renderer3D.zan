@@ -18,7 +18,7 @@ namespace Zan.Game.Render3D;
 //   Pass 2 统一 24-bit 深度缓冲下绘制不透明静态与蒙皮网格（3x3 PCF 软阴影接收）→
 //   Pass 3 按视深从远到近开启 Alpha Blend（depthWrite=false）绘制透明层并恢复状态。
 public class Renderer3D {
-    MeshBatch batch;
+    MeshBatch? batch;
     Mat4 scratch;
     Mat4 frameVp;
     Mat4 taaUnjitteredVp;
@@ -36,8 +36,8 @@ public class Renderer3D {
     bool shadowCacheValid;
     int cachedShadowSize;
     bool cachedShadowCsm;
-    float[] pointPosHi;
-    float[] pointColHi;
+    float[] pointPosHi = new float[0];
+    float[] pointColHi = new float[0];
     float[] lightAmbient;
     float[] dirs1;
     float[] dirs2;
@@ -108,9 +108,9 @@ public class Renderer3D {
     public float FogStart;
     public float FogEnd;
     // 可选 GPU 屏幕空间后处理管线（Exposure / Reinhard / ACES / Vignette / Bloom）；null 时零开销。
-    public PostProcess PostProcess;
+    public PostProcess? PostProcess;
     // 可选 GPU 程序化大气天空盒（在 3D 几何体之前绘制，禁写深度）；null 时零开销。
-    public Skybox3D Skybox;
+    public Skybox3D? Skybox;
     // 可选 GPU 半球天空/地面环境光 IBL（按 N.y 混合天顶与地面反弹色，默认关闭保持向后兼容）。
     public bool EnableHemisphereAmbient;
     public float HemiSkyRed;
@@ -279,12 +279,12 @@ public class Renderer3D {
         if (this.Skybox == null) { return; }
         float s = intensity > 0.0f ? intensity : 0.45f;
         this.EnableHemisphereAmbient = true;
-        this.HemiSkyRed = this.Skybox.TopRed * s;
-        this.HemiSkyGreen = this.Skybox.TopGreen * s;
-        this.HemiSkyBlue = this.Skybox.TopBlue * s;
-        this.HemiGroundRed = this.Skybox.GroundRed * s;
-        this.HemiGroundGreen = this.Skybox.GroundGreen * s;
-        this.HemiGroundBlue = this.Skybox.GroundBlue * s;
+        this.HemiSkyRed = this.Skybox!.TopRed * s;
+        this.HemiSkyGreen = this.Skybox!.TopGreen * s;
+        this.HemiSkyBlue = this.Skybox!.TopBlue * s;
+        this.HemiGroundRed = this.Skybox!.GroundRed * s;
+        this.HemiGroundGreen = this.Skybox!.GroundGreen * s;
+        this.HemiGroundBlue = this.Skybox!.GroundBlue * s;
     }
 
     private static void BuildOrthoGlInto(ref Mat4 r, float left, float right, float bottom, float top,
@@ -567,14 +567,14 @@ public class Renderer3D {
         if (n <= 0) {
             if (this.Skybox != null) {
                 int skyOk = canvas.DrawSkybox3D(plan.Camera, this.Skybox);
-                if (skyOk == 1 && this.PostProcess != null && this.PostProcess.HasGpuPassEffect()) {
+                if (skyOk == 1 && this.PostProcess != null && this.PostProcess!.HasGpuPassEffect()) {
                     canvas.PostProcess3D(this.PostProcess);
                 }
                 return skyOk;
             }
             return 0;
         }
-        if (this.Skybox != null) { canvas.DrawSkybox3D(plan.Camera, this.Skybox); }
+        if (this.Skybox != null) { canvas.DrawSkybox3D(plan.Camera, this.Skybox!); }
         int pointLightCount = 0;
         int spotLightCount = 0;
         if (!this.UseCpuLighting) {
@@ -597,7 +597,7 @@ public class Renderer3D {
             this.taaFrameIndex = this.taaFrameIndex + 1;
         } else { vp = plan.Camera.ViewProjectionInto(ref this.frameVp); }
         if (!needMultiPass) {
-            int cap = this.batch.Capacity();
+            int cap = this.batch!.Capacity();
             if (cap <= 0) { cap = 1; }
             if (canvas.BeginFrame3D() == 0) { return 0; }
             int batchDrawn = 0;
@@ -617,8 +617,8 @@ public class Renderer3D {
                 i = j;
             }
             canvas.EndFrame3D();
-            if (batchDrawn > 0 && this.PostProcess != null && this.PostProcess.HasGpuPassEffect()) {
-                canvas.PostProcess3D(this.PostProcess);
+            if (batchDrawn > 0 && this.PostProcess != null && this.PostProcess!.HasGpuPassEffect()) {
+                canvas.PostProcess3D(this.PostProcess!);
             }
             return batchDrawn > 0 ? 1 : 0;
         }
@@ -636,7 +636,7 @@ public class Renderer3D {
             this.HeightFogBaseY, this.HeightFogFalloff, this.HeightFogMaxDensity,
             this.HeightFogRed, this.HeightFogGreen, this.HeightFogBlue);
 
-        int batchCap = this.batch.Capacity();
+        int batchCap = this.batch!.Capacity();
         if (batchCap <= 0) { batchCap = 1; }
 
         // Pass 1：方向光阴影投射（支持 3 级联 CSM / 经典单张正交阴影、静态缓存与阴影视锥剔除）
@@ -701,7 +701,7 @@ public class Renderer3D {
         }
 
         int drawn = 0;
-        RenderItem lastMat = null;
+        RenderItem? lastMat = null;
         // Pass 1.9：无雾天空穹顶层（Layer == -1，关闭距离雾与高度雾、关闭深度写入，确保 2K/4K 全景天穹不被雾效冲淡）
         bool drewSkyLayer = false;
         for (int si = 0; si < n; si = si + 1) {
@@ -734,7 +734,7 @@ public class Renderer3D {
         while (oi < n) {
             RenderItem it = pool[ord[oi]];
             if (it == null || it.MeshKey <= 0 || it.Layer != 0) { oi = oi + 1; continue; }
-            ApplyMaterial(canvas, it, lastMat);
+            ApplyMaterial(canvas, it, lastMat!);
             lastMat = it;
             if (!it.IsSkinned && (!shadowActive || it.ReceiveShadow)) {
                 int oj = oi + 1;
@@ -778,14 +778,14 @@ public class Renderer3D {
                 if (it != null && it.MeshKey > 0 && it.Layer == 1) {
                     hasTransparent = true;
                     canvas.SetBlendMode3D(it.Material.AdditiveBlend ? 2 : 1, false);
-                    ApplyMaterial(canvas, it, lastMat);
+                    ApplyMaterial(canvas, it, lastMat!);
                     lastMat = it;
                     RenderTransform.MulInto(ref this.scratch, vp, it.Model);
                     int tint = this.UseCpuLighting ? it.Tint : it.Albedo;
                     Mat4 modelMat = (!shadowActive || it.ReceiveShadow) ? it.Model : Mat4.Zero;
                     int ok;
                     if (it.IsSkinned) {
-                        if (it.Skeleton != null) { canvas.SetBones3D(it.Skeleton); }
+                        if (it.Skeleton != null) { canvas.SetBones3D(it.Skeleton!); }
                         ok = canvas.DrawMesh3DSkinned(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey);
                     } else { ok = canvas.DrawMesh3DEx(it.MeshKey, this.scratch, modelMat, tint, it.TextureKey); }
                     if (ok == 1) { drawn = drawn + 1; }
@@ -821,8 +821,8 @@ public class Renderer3D {
                 this.taaHasPrevVp = true;
             }
         }
-        if (drawn > 0 && this.PostProcess != null && this.PostProcess.HasGpuPassEffect()) {
-            canvas.PostProcess3D(this.PostProcess);
+        if (drawn > 0 && this.PostProcess != null && this.PostProcess!.HasGpuPassEffect()) {
+            canvas.PostProcess3D(this.PostProcess!);
         }
         return drawn > 0 ? 1 : 0;
     }
@@ -926,7 +926,7 @@ public class Renderer3D {
     }
 
     private void RenderShadowCasters(Canvas canvas, Frustum shFrustum, List<RenderItem> pool, int[] ord, int n, int batchCap) {
-        RenderItem lastShadowWind = null;
+        RenderItem? lastShadowWind = null;
         int si = 0;
         while (si < n) {
             RenderItem it = pool[ord[si]];
@@ -937,7 +937,7 @@ public class Renderer3D {
                 lastShadowWind = it;
             }
             if (it.IsSkinned) {
-                if (it.Skeleton != null) { canvas.SetBones3D(it.Skeleton); }
+                if (it.Skeleton != null) { canvas.SetBones3D(it.Skeleton!); }
                 canvas.ShadowDrawSkinned(it.MeshKey, it.Model);
                 si = si + 1;
                 continue;
@@ -969,7 +969,7 @@ public class Renderer3D {
     // 深度预通道：将所有无 AlphaCutoff/无风吹的静态不透明几何先写入深度缓冲，主 Pass 以 EQUAL 免过绘。
     private bool RunDepthPrePass(Canvas canvas, Mat4 vp, List<RenderItem> pool, int[] ord, int n, int batchCap) {
         // 含 alpha-cutout / dissolve / dither / wind 的不透明物不能进纯深度预通道，先做快速筛选
-        nint buf = this.batch.RawBuffer();
+        nint buf = this.batch!.RawBuffer();
         int cap = batchCap < GameGpuState.InstanceCap ? batchCap : GameGpuState.InstanceCap;
         if (cap <= 0 || buf == (nint)0) { return false; }
         if (canvas.DepthPrePassBegin(vp) == 0) { return false; }
@@ -1001,7 +1001,7 @@ public class Renderer3D {
     // 连续同网格阴影段直通填充（带阴影正交视锥剔除，跳过阴影范围外物体）。
     private void SubmitShadowRun(Canvas canvas, Frustum shFrustum, List<RenderItem> pool, int[] ord,
                                  int start, int end, int meshKey, int batchCap) {
-        nint buf = this.batch.RawBuffer();
+        nint buf = this.batch!.RawBuffer();
         int cap = batchCap < GameGpuState.InstanceCap ? batchCap : GameGpuState.InstanceCap;
         if (cap <= 0 || buf == (nint)0) { return; }
         int outCount = 0;
@@ -1020,7 +1020,7 @@ public class Renderer3D {
     // 连续同网格/同贴图/同着色状态不透明段直通填充。
     private int SubmitLitRun(Canvas canvas, Mat4 vp, List<RenderItem> pool, int[] ord, int start, int end,
                              int meshKey, string textureKey, int batchCap) {
-        nint buf = this.batch.RawBuffer();
+        nint buf = this.batch!.RawBuffer();
         int cap = batchCap < GameGpuState.InstanceCap ? batchCap : GameGpuState.InstanceCap;
         if (cap <= 0 || buf == (nint)0) { return 0; }
         bool useCpu = this.UseCpuLighting;
@@ -1061,7 +1061,7 @@ public class Renderer3D {
         return a.Material.ShadingEquals(b.Material);
     }
 
-    private static void ApplyMaterial(Canvas canvas, RenderItem it, RenderItem prev) {
+    private static void ApplyMaterial(Canvas canvas, RenderItem it, RenderItem? prev) {
         if (prev != null && SameMaterial(prev, it)) { return; }
         GameGpuFrameStats.MaterialApplies = GameGpuFrameStats.MaterialApplies + 1;
         canvas.SetMaterial3D(it.Material.Metallic, it.Material.Roughness,
@@ -1140,6 +1140,6 @@ public class Renderer3D {
 
     // 释放批次缓冲。此后本对象不可再用。
     public void Dispose() {
-        if (this.batch != null) { this.batch.Dispose(); this.batch = null; }
+        if (this.batch != null) { this.batch!.Dispose(); this.batch = null; }
     }
 }

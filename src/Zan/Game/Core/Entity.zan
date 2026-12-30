@@ -67,7 +67,7 @@ public class Entity {
 
     // 亚帧平滑插值渲染钩子。
     // interpX/interpY 已经过 (prev * (1 - alpha) + cur * alpha) 滤波平滑，完全消除帧率抖动。
-    public virtual void OnRender(Scene scene, Canvas c, double interpX, double interpY) {}
+    public virtual void OnRender(Scene scene, Canvas? c, double interpX, double interpY) {}
 
     // 实体彻底销毁移除时触发。
     public virtual void OnDestroy(Scene scene) {}

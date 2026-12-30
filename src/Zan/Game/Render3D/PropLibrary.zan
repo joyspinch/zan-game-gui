@@ -18,7 +18,7 @@ public class PropLibrary {
     private Dictionary<string, PropAsset> assets;
     private List<PropAsset> order;
     private InstanceBatch visible;
-    private Frustum3D drawFrustum;
+    private Frustum3D? drawFrustum;
 
     public PropLibrary(string directory) {
         this.Directory = directory == null ? "" : directory;
@@ -30,13 +30,13 @@ public class PropLibrary {
     public List<PropAsset> All() { return this.order; }
 
     // 加载（带缓存）；文件不存在或解析失败返回 null。
-    public PropAsset Get(string name) {
-        PropAsset cached = null;
+    public PropAsset? Get(string name) {
+        PropAsset cached;
         if (this.assets.TryGetValue(name, out cached)) { return cached; }
-        PropAsset p = null;
+        PropAsset? p = null;
         string path = Path.Combine(this.Directory, name + ".glb");
         if (this.Directory != "" && File.Exists(path)) {
-            GltfModel m = GltfLoader.LoadFile(path);
+            GltfModel? m = GltfLoader.LoadFile(path);
             if (m != null && m.Primitives.Count > 0) { p = PropLibrary.FromModel(name, m); }
         }
         this.assets[name] = p;
@@ -45,18 +45,18 @@ public class PropLibrary {
     }
 
     // 直接注册内存中的模型（测试 / 程序生成）。
-    public PropAsset Register(string name, GltfModel m) {
-        PropAsset p = PropLibrary.FromModel(name, m);
+    public PropAsset? Register(string name, GltfModel m) {
+        PropAsset? p = PropLibrary.FromModel(name, m);
         this.assets[name] = p;
         this.order.Add(p);
         return p;
     }
 
-    private static PropAsset FromModel(string name, GltfModel m) {
+    private static PropAsset? FromModel(string name, GltfModel m) {
         PropAsset p = new PropAsset(name);
         p.Model = m;
         for (int i = 0; i < m.Primitives.Count; i = i + 1) {
-            Mesh3D mesh = m.Primitives[i].Mesh;
+            Mesh3D? mesh = m.Primitives[i].Mesh;
             if (mesh == null) { continue; }
             float[] v = mesh.VertexArray();
             int st = mesh.StrideFloats();
@@ -78,19 +78,19 @@ public class PropLibrary {
     // 按模型空间盒子拆出一部分（三角形重心在盒内的归新道具 partName，其余留在原道具里），
     // 用于把枪的弹匣等零件单独画、单独动。要在原道具上传 GPU 之前调用；两者共用材质与贴图。
     // 返回新道具（原道具不存在、已上传或盒内没有三角形时返回 null）。
-    public PropAsset SplitByBox(string srcName, string partName, float x0, float y0, float z0, float x1, float y1, float z1) {
-        PropAsset src = this.Get(srcName);
+    public PropAsset? SplitByBox(string srcName, string partName, float x0, float y0, float z0, float x1, float y1, float z1) {
+        PropAsset? src = this.Get(srcName);
         if (src == null || src.Uploaded) { return null; }
-        GltfModel m = src.Model;
+        GltfModel? m = src.Model;
         GltfModel part = new GltfModel();
-        part.Materials = m.Materials; part.Images = m.Images; part.Textures = m.Textures;
+        part.Materials = m!.Materials; part.Images = m!.Images; part.Textures = m!.Textures;
         int moved = 0;
-        for (int i = 0; i < m.Primitives.Count; i = i + 1) {
-            GltfPrimitive pr = m.Primitives[i];
+        for (int i = 0; i < m!.Primitives.Count; i = i + 1) {
+            GltfPrimitive pr = m!.Primitives[i];
             if (pr.Mesh == null) { continue; }
-            float[] v = pr.Mesh.VertexArray();
-            ushort[] ix = pr.Mesh.IndexArray();
-            int st = pr.Mesh.StrideFloats();
+            float[] v = pr.Mesh!.VertexArray();
+            ushort[] ix = pr.Mesh!.IndexArray();
+            int st = pr.Mesh!.StrideFloats();
             Mesh3D keep = new Mesh3D(); Mesh3D cut = new Mesh3D();
             int nv = v.Length / st;
             int[] mapK = new int[nv]; int[] mapC = new int[nv];
@@ -132,7 +132,7 @@ public class PropLibrary {
 
     // 摆一个实例，返回摆放矩阵（没有该道具返回 Mat4.Zero）。
     public Mat4 Place(string name, float x, float y, float z, float yaw, float scale) {
-        PropAsset p = this.Get(name);
+        PropAsset? p = this.Get(name);
         if (p == null) { return Mat4.Zero; }
         Mat4 m = p.Placement(x, y, z, yaw, scale);
         p.Instances.Add(m, unchecked((int)0xFFFFFFFF));
@@ -149,7 +149,7 @@ public class PropLibrary {
     public void Upload(Canvas c, PropAsset p) {
         if (p == null || p.Uploaded) { return; }
         p.Uploaded = true;
-        GltfModel m = p.Model;
+        GltfModel? m = p.Model;
         if (m == null) { return; }
         int albDim = p.MaxAlbedoDim > 0 ? p.MaxAlbedoDim : this.DefaultAlbedoDim;
         int auxDim = p.MaxAuxDim > 0 ? p.MaxAuxDim : this.DefaultAuxDim;
@@ -158,7 +158,7 @@ public class PropLibrary {
         List<int> mergedMatIdx = new List<int>();
         for (int i = 0; i < m.Primitives.Count; i = i + 1) {
             GltfPrimitive pr = m.Primitives[i];
-            if (pr.Mesh == null || pr.Mesh.IndexCount() == 0) { continue; }
+            if (pr.Mesh == null || pr.Mesh!.IndexCount() == 0) { continue; }
             int mi = pr.MaterialIndex;
             bool attached = false;
             for (int b = 0; b < merged.Count; b = b + 1) {
@@ -198,7 +198,7 @@ public class PropLibrary {
     public static string TextureKey(PropAsset p, int texIndex) { return PropLibrary.TextureKey(p, texIndex, 0); }
 
     public static string TextureKey(PropAsset p, int texIndex, int maxDim) {
-        GltfModel m = p.Model;
+        GltfModel? m = p.Model;
         if (m == null || texIndex < 0 || texIndex >= m.Textures.Count) { return ""; }
         int img = m.Textures[texIndex].ImageIndex;
         if (img < 0 || img >= m.Images.Count) { return ""; }
@@ -239,9 +239,9 @@ public class PropLibrary {
 
     private void DrawCulled(Canvas c, Mat4 vp, float camX, float camY, float camZ, bool useDist) {
         if (this.drawFrustum == null) { this.drawFrustum = new Frustum3D(); }
-        bool hasFr = this.drawFrustum.UpdateFromVp(vp);
+        bool hasFr = this.drawFrustum!.UpdateFromVp(vp);
         float ds = this.CullDistScale > 0.1f ? this.CullDistScale : 1.0f;
-        Frustum3D frustum = hasFr ? this.drawFrustum : null;
+        Frustum3D? frustum = hasFr ? this.drawFrustum : null;
         for (int i = 0; i < this.order.Count; i = i + 1) {
             PropAsset p = this.order[i];
             if (p.Instances.Count == 0) { continue; }

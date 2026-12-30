@@ -39,7 +39,7 @@ public static class CanvasGameExtensions {
         return GameGpuResources.CreateMeshEx(c.SurfaceId(), (nint)data.Vertices, count, (nint)data.Indices, data.Count, flags);
     }
 
-    public static int MeshUpload(this Canvas c, Mesh3D mesh) {
+    public static int MeshUpload(this Canvas c, Mesh3D? mesh) {
         if (c == null || mesh == null) { return 0; }
         return UploadMesh(c, mesh.Buffer, mesh.VertexCount(), mesh.StrideFloats(), mesh.Colored() ? 1 : 0);
     }
@@ -74,7 +74,7 @@ public static class CanvasGameExtensions {
         return GameGpuRenderer.Draw3D(c.SurfaceId(), mesh, cachedMvpPtr, color, texKey);
     }
 
-    public static int SetLights3D(this Canvas c, float[] dirs, float[] colors, float[] ambient) {
+    public static int SetLights3D(this Canvas c, float[]? dirs, float[]? colors, float[] ambient) {
         if (c == null) { return 0; }
         int count = dirs == null ? 0 : dirs.Length / 3;
         if (count > 4) { return 0; }
@@ -89,15 +89,15 @@ public static class CanvasGameExtensions {
         if (count > 0) {
             Span<float> ds = new Span<float>(lightDirsBuf, count * 3);
             for (int i = 0; i < count * 3; i = i + 1) { ds[i] = dirs[i]; }
-            int colorBytes = colors.Length * 4;
+            int colorBytes = colors!.Length * 4;
             if (colorBytes > lightColorsCap) {
                 if (lightColorsBuf != 0) { NativeMemory.Free(lightColorsBuf); }
                 lightColorsBuf = NativeMemory.Alloc(
                 colorBytes < 96 ? 96 : colorBytes * 2);
                 lightColorsCap = colorBytes < 96 ? 96 : colorBytes * 2;
             }
-            Span<float> cs = new Span<float>(lightColorsBuf, colors.Length);
-            for (int i = 0; i < colors.Length; i = i + 1) { cs[i] = colors[i]; }
+            Span<float> cs = new Span<float>(lightColorsBuf, colors!.Length);
+            for (int i = 0; i < colors!.Length; i = i + 1) { cs[i] = colors[i]; }
         }
         if (lightAmbientBuf == 0) { lightAmbientBuf = NativeMemory.Alloc(12); }
         nint ambientPtr = 0;
@@ -173,7 +173,7 @@ public static class CanvasGameExtensions {
     }
 
     // 设置最多 64 盏动态点光源（≤16 走 uniform 快径，17..64 自动走 RGBA32F 数据纹理）：posRange4 每盏 [x,y,z,radius]，colors3 每盏 [r,g,b]；传 null 清零。
-    public static int SetPointLights3D(this Canvas c, float[] posRange4, float[] colors3) {
+    public static int SetPointLights3D(this Canvas c, float[]? posRange4, float[]? colors3) {
         if (c == null) { return 0; }
         if (posRange4 == null || colors3 == null || posRange4.Length < 4 || colors3.Length < 3) {
             return GameGpuState.SetPointLights3D(0, 0, 0);
@@ -206,7 +206,7 @@ public static class CanvasGameExtensions {
     }
 
     // 上传 GPU 蒙皮网格（flags bit1 = 2，16 float/顶点）。
-    public static int MeshUploadSkinned(this Canvas c, SkinnedMesh3D mesh) {
+    public static int MeshUploadSkinned(this Canvas c, SkinnedMesh3D? mesh) {
         if (c == null || mesh == null) { return 0; }
         return UploadMesh(c, mesh.Buffer, mesh.VertexCount(), mesh.StrideFloats(), 2);
     }
@@ -379,7 +379,7 @@ public static class CanvasGameExtensions {
     private static float[] cachedSkelMats;
 
     // 直接从 Game.Animation.Skeleton 计算蒙皮矩阵并上传至 GPU（零托管分配）。
-    public static int SetBones3D(this Canvas c, Skeleton skeleton) {
+    public static int SetBones3D(this Canvas c, Skeleton? skeleton) {
         if (c == null || skeleton == null) { return 0; }
         if (cachedSkelMats == null) { cachedSkelMats = new float[64 * 16]; }
         int count = SkinnedMesh3D.BuildBoneMatricesTo(skeleton, cachedSkelMats);
@@ -407,7 +407,7 @@ public static class CanvasGameExtensions {
             bloomThreshold, bloomIntensity);
     }
 
-    public static int PostProcess3D(this Canvas c, PostProcess post) {
+    public static int PostProcess3D(this Canvas c, PostProcess? post) {
         if (c == null || post == null) { return 0; }
         int mode = 0;
         if (post.Tonemap == TonemapKind.Reinhard) { mode = 1; }
@@ -571,7 +571,7 @@ public static class CanvasGameExtensions {
     public static bool ScreenLightingHalfRes = false;
 
     // 行主序 4x4 求逆（不可逆返回 null）。
-    public static float[] Invert4x4(float[] a) {
+    public static float[]? Invert4x4(float[] a) {
         float[] inv = new float[16];
         inv[0] = a[5]*a[10]*a[15] - a[5]*a[11]*a[14] - a[9]*a[6]*a[15] + a[9]*a[7]*a[14] + a[13]*a[6]*a[11] - a[13]*a[7]*a[10];
         inv[4] = -a[4]*a[10]*a[15] + a[4]*a[11]*a[14] + a[8]*a[6]*a[15] - a[8]*a[7]*a[14] - a[12]*a[6]*a[11] + a[12]*a[7]*a[10];
@@ -613,7 +613,7 @@ public static class CanvasGameExtensions {
     }
 
     // 绘制 GPU 程序化大气天空盒（关闭深度写入，宜在 3D 场景几何体之前调用）。
-    public static int DrawSkybox3D(this Canvas c, Camera3D camera, Skybox3D skybox) {
+    public static int DrawSkybox3D(this Canvas c, Camera3D camera, Skybox3D? skybox) {
         if (c == null || camera == null || skybox == null) { return 0; }
         if (skyboxBuf == 0) { skyboxBuf = NativeMemory.Alloc(21 * 4); }
         Vector3 fwd = camera.Forward();
@@ -643,7 +643,7 @@ public static class CanvasGameExtensions {
     private static nint spotColBuf;
 
     // 设置最多 4 盏 GPU 动态聚光灯：posRange4=[x,y,z,range], dirInner4=[dx,dy,dz,cosInner], colorOuter4=[r,g,b,cosOuter]。
-    public static int SetSpotLights3D(this Canvas c, float[] posRange4, float[] dirInner4, float[] colorOuter4) {
+    public static int SetSpotLights3D(this Canvas c, float[]? posRange4, float[]? dirInner4, float[]? colorOuter4) {
         if (c == null) { return 0; }
         if (posRange4 == null || dirInner4 == null || colorOuter4 == null
             || posRange4.Length < 4 || dirInner4.Length < 4 || colorOuter4.Length < 4) {

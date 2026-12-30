@@ -13,11 +13,11 @@ public class SceneManager {
     public double fadeDuration;  // 单向淡化耗时（默认 0.3s）
     public double fadeTimer;
     public double fadeAlpha;  // 0.0 (完全透明) 到 1.0 (纯黑完全遮蔽)
-    public Scene pendingNextScene;  // 待挂载的目标新场景
+    public Scene? pendingNextScene; // 待挂载的目标新场景
     public bool popPendingOnSwitch;
 
     // 音频转场联动回调 (fadeOutMs, fadeInMs)
-    public AudioTransitionFn onAudioTransitionCallback;
+    public AudioTransitionFn? onAudioTransitionCallback;
 
     public SceneManager(int maxStackDepth) {
         int cap = maxStackDepth > 0 ? maxStackDepth : 8;
@@ -39,19 +39,19 @@ public class SceneManager {
     public bool IsTransitioning { get { return phase != TransitionPhase.None; } }
 
     // 获取当前顶层活跃场景。
-    public Scene GetActiveScene() {
+    public Scene? GetActiveScene() {
         if (stackTop > 0) { return sceneStack[stackTop - 1]; }
         return null;
     }
 
     // 压入新场景（当前场景挂起不销毁，例如在地下城中打开大地图或背包打造）。
-    public void Push(Scene newScene) {
+    public void Push(Scene? newScene) {
         if (newScene == null) { return; }
         if (stackTop < sceneStack.Length) { sceneStack[stackTop] = newScene; stackTop = stackTop + 1; }
     }
 
     // 弹出顶层场景，恢复下一层场景为活跃态。
-    public Scene Pop() {
+    public Scene? Pop() {
         if (stackTop > 0) {
             stackTop = stackTop - 1;
             Scene popped = sceneStack[stackTop];
@@ -110,7 +110,7 @@ public class SceneManager {
         }
 
         // 2. 推进当前活跃场景的逻辑步进
-        Scene active = GetActiveScene();
+        Scene? active = GetActiveScene();
         if (active != null) {
             // 在淡出淡入过程中，可根据游戏节奏继续或暂停逻辑
             active.Tick();
@@ -118,8 +118,8 @@ public class SceneManager {
     }
 
     // 渲染当前场景并叠加平滑黑屏遮罩。
-    public void Render(Canvas c, double viewportWidth, double viewportHeight) {
-        Scene active = GetActiveScene();
+    public void Render(Canvas? c, double viewportWidth, double viewportHeight) {
+        Scene? active = GetActiveScene();
         if (active != null && c != null) { active.Render(c); }
 
         // 叠加转场黑屏

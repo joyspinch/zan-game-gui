@@ -88,7 +88,7 @@ public class CKitSlice {
                                   int border, int targetScale) {
         if (c == null || path == null || path == "") { return; }
         // 素材缺失就跳过：TryBlitSource 内置正负缓存，单次查表且缺失素材不重复 stat。
-        string key = CDraw.TryBlitSource(c, path);
+        string? key = CDraw.TryBlitSource(c, path);
         if (key == null) { return; }
         CKitSlice.NineSliceKey(c, key, x, y, w, h, border, targetScale);
     }
@@ -102,7 +102,7 @@ public class CKitSlice {
                                     int sx, int sy, int sw, int sh,
                                     int border, int targetScale) {
         if (c == null || path == null || path == "") { return; }
-        string key = CDraw.TryBlitSource(c, path);
+        string? key = CDraw.TryBlitSource(c, path);
         if (key == null) { return; }
         int iw = Canvas.ImageWidth(key);
         int ih = Canvas.ImageHeight(key);
@@ -174,7 +174,7 @@ public class CKitSlice {
                                    int borderX, int borderY,
                                    int targetScaleX, int targetScaleY) {
         if (c == null || path == null || path == "") { return; }
-        string key = CDraw.TryBlitSource(c, path);
+        string? key = CDraw.TryBlitSource(c, path);
         if (key == null) { return; }
         CKitSlice.NineSliceKeyHV(c, key, x, y, w, h, borderX, borderY, targetScaleX, targetScaleY);
     }

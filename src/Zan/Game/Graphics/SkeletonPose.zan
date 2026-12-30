@@ -31,7 +31,7 @@ public class SkeletonPose {
         return bones.Count - 1;
     }
 
-    public Bone2D GetBone(int index) {
+    public Bone2D? GetBone(int index) {
         if (index < 0 || index >= bones.Count) { return null; }
         return bones[index];
     }
@@ -52,7 +52,7 @@ public class SkeletonPose {
     public void UpdateWorldTransforms() {
         for (int i = 0; i < bones.Count; i = i + 1) {
             Bone2D bone = bones[i];
-            Bone2D parent = null;
+            Bone2D? parent = null;
             if (bone.parentIndex >= 0 && bone.parentIndex < i) { parent = bones[bone.parentIndex]; }
 
             bone.UpdateWorldTransform(parent);

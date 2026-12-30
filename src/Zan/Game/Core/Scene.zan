@@ -128,7 +128,7 @@ public class Scene {
     // 自动处理螺旋死锁并根据累计耗时推进固定物理步长。
     public int Tick() { return this.Tick(null); }
 
-    int Tick(Action afterStep) {
+    int Tick(Action? afterStep) {
         int steps = clock.Advance();
         for (int s = 0; s < steps; s = s + 1) {
             AdvanceFixedStep(clock.FixedDeltaTime);
@@ -144,7 +144,7 @@ public class Scene {
 
     // 场景完整视锥剔除与深度 Y 排序渲染。
     // 自动解算亚帧平滑插值，按脚底 Y 坐标从小到大绘制，消除一切抖动与层级遮挡错乱。
-    public void Render(Canvas c) {
+    public void Render(Canvas? c) {
         double alpha = clock.InterpolationAlpha();
         double invAlpha = 1.0 - alpha;
 
@@ -185,8 +185,8 @@ public class Scene {
     // 按 ID 查找场景内活跃实体，未找到返回 null。
     // 走 id → 实体哈希索引，O(1)；AI 索敌、子弹追踪每帧高频调用，
     // 线性扫描在千级实体下是每帧数十万次比较的来源。
-    public Entity FindById(int id) {
-        Entity found = null;
+    public Entity? FindById(int id) {
+        Entity found;
         if (entityById.TryGetValue(id, out found)) { return found; }
         return null;
     }

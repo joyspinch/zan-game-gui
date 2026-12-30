@@ -11,7 +11,7 @@ public sealed class SoftRenderer3D {
     public const int DefaultMaxPixels = 1920 * 1080;
 
     Dictionary<int, SoftMeshData> meshes;
-    SoftRaster3D raster;
+    SoftRaster3D? raster;
     Mat4 vp;
     Mat4 mvp;
     float[] mvpScratch;
@@ -58,7 +58,7 @@ public sealed class SoftRenderer3D {
     public bool SetMesh(int key, Mesh3D mesh) {
         if (key <= 0 || mesh == null || mesh.VertexCount() <= 0 || mesh.IndexCount() <= 0) { return false; }
         this.RemoveMesh(key);
-        SoftMeshData d = SoftMeshData.From(mesh);
+        SoftMeshData? d = SoftMeshData.From(mesh);
         if (d == null) { return false; }
         this.meshes[key] = d;
         if (key >= this.nextKey) { this.nextKey = key + 1; }
@@ -66,7 +66,7 @@ public sealed class SoftRenderer3D {
     }
 
     public void RemoveMesh(int key) {
-        SoftMeshData d = null;
+        SoftMeshData d;
         if (this.meshes.TryGetValue(key, out d) && d != null) { d.Dispose(); this.meshes.Remove(key); }
     }
 
@@ -101,16 +101,16 @@ public sealed class SoftRenderer3D {
         int sw;
         int sh;
         RenderScaleController3D.ScaledSize(w, h, scale, out sw, out sh);
-        if (!this.raster.Resize(sw, sh)) { return 0; }
+        if (!this.raster!.Resize(sw, sh)) { return 0; }
         this.scaleCtl.LastScale = sw < w || sh < h ? scale : 1.0f;
-        this.raster.Clear(clearArgb);
+        this.raster!.Clear(clearArgb);
         int n = this.RenderInto(plan, this.raster);
-        Canvas.BlitPixels(surfaceId, this.raster.PresentScaled(w, h), x, y, w, h);
+        Canvas.BlitPixels(surfaceId, this.raster!.PresentScaled(w, h), x, y, w, h);
         return n;
     }
 
     // 渲染计划 → 调用方提供的软光栅目标（已清屏；Viewport3DHost 的软件路径用）。
-    public int RenderInto(RenderPlan plan, SoftRaster3D target) {
+    public int RenderInto(RenderPlan plan, SoftRaster3D? target) {
         this.drawnItems = 0;
         if (plan == null || plan.Camera == null || target == null) { return 0; }
         target.ResetState();
@@ -140,22 +140,21 @@ public sealed class SoftRenderer3D {
         int drawsBefore = target.DrawsWithOutput;
 
         int lastMeshKey = -1;
-        SoftMeshData lastMesh = null;
+        SoftMeshData? lastMesh = null;
         int lastPass = -1;
         int lastCull = -1;
         float[] mvpArr = this.mvpScratch;
         float[] mdlArr = this.modelScratch;
 
         for (int i = 0; i < n; i = i + 1) {
-            RenderItem it = plan.ItemAt(i);
+            RenderItem? it = plan.ItemAt(i);
             if (it == null || it.IsSkinned || (it.Layer != 0 && it.Layer != 1)) { continue; }
             int mk = it.MeshKey;
             SoftMeshData d;
             if (mk == lastMeshKey) {
-                d = lastMesh;
-                if (d == null) { continue; }
+                if (lastMesh == null) { continue; }
+                d = lastMesh!;
             } else {
-                d = null;
                 if (!this.meshes.TryGetValue(mk, out d) || d == null) {
                     lastMeshKey = mk;
                     lastMesh = null;
@@ -194,10 +193,10 @@ public sealed class SoftRenderer3D {
 
     public void Dispose() {
         foreach (int k in this.meshes) {
-            SoftMeshData d = null;
+            SoftMeshData d;
             if (this.meshes.TryGetValue(k, out d) && d != null) { d.Dispose(); }
         }
         this.meshes.Clear();
-        if (this.raster != null) { this.raster.Dispose(); this.raster = null; }
+        if (this.raster != null) { this.raster!.Dispose(); this.raster = null; }
     }
 }

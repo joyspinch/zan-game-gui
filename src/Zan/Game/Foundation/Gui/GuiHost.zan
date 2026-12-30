@@ -28,7 +28,7 @@ internal sealed class GuiHostWindow : Window {
 internal sealed class GuiHostStageWidget : CustomWidget {
     private GuiHost host;
     private IGuiHostLoop? loop;
-    private Canvas canvas;
+    private Canvas? canvas;
 
     public GuiHostStageWidget(GuiHost host, IGuiHostLoop? loop) {
         this.host = host;
@@ -109,13 +109,13 @@ internal sealed class GuiHostStageWidget : CustomWidget {
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         if (w <= 0 || h <= 0) { return; }
         ctx.SetClip(x, y, w, h);
-        this.canvas.BindFrame(ctx, x, y, w, h);
+        this.canvas!.BindFrame(ctx, x, y, w, h);
         CDraw.StageViewport(this.canvas, 0, this.host.logicalWidth, this.host.logicalHeight, CDraw.Argb(255, 24, 24, 28));
         IGuiHostLoop? lp = this.loop;
         if (lp != null) {
             lp.Render(this.host, this.canvas, this.host.clock.Alpha());
         }
-        this.canvas.UnbindFrame();
+        this.canvas!.UnbindFrame();
         this.host.hud.Paint(ctx, theme, x, y, w, h, scale);
         ctx.ResetClip();
     }

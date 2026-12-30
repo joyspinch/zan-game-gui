@@ -342,7 +342,7 @@ public sealed class GpuDrivenBatch3D {
         return this.lastCpuVisible;
     }
 
-    public void Dispose(Canvas canvas) {
+    public void Dispose(Canvas? canvas) {
         int sid = canvas != null ? canvas.SurfaceId() : (this.lastSurfaceId >= 0 ? this.lastSurfaceId : GameGpuState.FrameSurface);
         GameGpuDriven.DestroyBuffers(sid, ref this.allSsbo, ref this.visibleVbo, ref this.indirectBuf,
             ref this.gpuCap, ref this.gpuEpoch);
