@@ -1,0 +1,8 @@
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+public static class Gpu2DProjection {
+    public const int Ortho2D = 0;
+    public const int TopDown25D = 1;
+    public const int Isometric25D = 2;
+}

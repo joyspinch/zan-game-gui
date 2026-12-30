@@ -1,4 +1,3 @@
-using System;
 namespace Zan.Game.Foundation.Gui;
 
 // 时间函数动画在绘制时采样单调时钟，不创建模拟线程。画布只在回调内有效。

@@ -248,7 +248,6 @@ internal static class GameGpuTaa {
 }
 
 #else
-using System;
 
 namespace Zan.Game.Graphics.Gpu;
 

@@ -1,4 +1,3 @@
-using System;
 
 namespace Zan.Game.Graphics.Gpu2D;
 
@@ -13,80 +12,4 @@ public static class Gpu2DKind {
     public const int ShadowBlob = 6;
 }
 
-public static class Gpu2DFlags {
-    public const uint KindMask = 15u;
-    public const uint Cutout = 16u;
-    public const uint FlipX = 32u;
-    public const uint FlipY = 64u;
-    public const uint Unlit = 128u;
-}
 
-public static class Gpu2DProjection {
-    public const int Ortho2D = 0;
-    public const int TopDown25D = 1;
-    public const int Isometric25D = 2;
-}
-
-public class Gpu2DCamera {
-    public float X;
-    public float Y;
-    public float Zoom = 1.0f;
-    public int WidthPx = 1280;
-    public int HeightPx = 720;
-    public int Projection = Gpu2DProjection.Ortho2D;
-    public float DepthMinY = -2048.0f;
-    public float DepthMaxY = 4096.0f;
-    public float AmbientR = 1.0f;
-    public float AmbientG = 1.0f;
-    public float AmbientB = 1.0f;
-    public float ClearR = 0.04f;
-    public float ClearG = 0.05f;
-    public float ClearB = 0.08f;
-    public float ClearA = 1.0f;
-    public float TimeSec;
-
-    // 将世界 Y 映射到 [0.02, 0.98] 硬件深度（越大越靠前，深度值越小），供 2.5D 硬件 Z-Buffer 零排序遮挡使用。
-    public float ComputeDepthZ(float worldY, float layerBias) {
-        float span = this.DepthMaxY - this.DepthMinY;
-        if (span < 1.0f) { span = 1.0f; }
-        float t = (worldY - this.DepthMinY) / span;
-        if (t < 0.0f) { t = 0.0f; }
-        if (t > 1.0f) { t = 1.0f; }
-        // 屏幕下方（Y 更大）应遮挡屏幕上方（Y 更小）-> 深度值更小（靠近 0）
-        float z = 0.98f - t * 0.96f - layerBias;
-        if (z < 0.001f) { z = 0.001f; }
-        if (z > 0.999f) { z = 0.999f; }
-        return z;
-    }
-
-    // 2:1 等距菱形网格坐标 -> 屏幕/世界像素坐标
-    public static void GridToIso(float gx, float gy, float tileW, float tileH, out float wx, out float wy) {
-        wx = (gx - gy) * (tileW * 0.5f);
-        wy = (gx + gy) * (tileH * 0.5f);
-    }
-
-    // 屏幕/世界像素坐标 -> 2:1 等距菱形网格坐标
-    public static void IsoToGrid(float wx, float wy, float tileW, float tileH, out float gx, out float gy) {
-        float hw = tileW > 0.001f ? (tileW * 0.5f) : 1.0f;
-        float hh = tileH > 0.001f ? (tileH * 0.5f) : 1.0f;
-        gx = (wx / hw + wy / hh) * 0.5f;
-        gy = (wy / hh - wx / hw) * 0.5f;
-    }
-}
-
-public class Gpu2DStats {
-    public string BackendName = "";
-    public bool HardwareReady;
-    public int DrawCalls;
-    public int StaticInstances;
-    public int OpaqueInstances;
-    public int AlphaInstances;
-    public int AdditiveInstances;
-    public int LightCount;
-    public long SubmitUs;
-    public long FrameCount;
-
-    public int TotalInstances() {
-        return this.StaticInstances + this.OpaqueInstances + this.AlphaInstances + this.AdditiveInstances;
-    }
-}

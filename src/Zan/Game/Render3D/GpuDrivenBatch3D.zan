@@ -7,7 +7,6 @@
 
 using System;
 using System.Runtime.Intrinsics;
-using Zan.Gui;
 using Zan.Game.Graphics;
 using Zan.Game.Graphics.Gpu;
 

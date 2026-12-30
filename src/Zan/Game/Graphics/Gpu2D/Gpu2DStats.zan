@@ -1,0 +1,19 @@
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+public class Gpu2DStats {
+    public string BackendName = "";
+    public bool HardwareReady;
+    public int DrawCalls;
+    public int StaticInstances;
+    public int OpaqueInstances;
+    public int AlphaInstances;
+    public int AdditiveInstances;
+    public int LightCount;
+    public long SubmitUs;
+    public long FrameCount;
+
+    public int TotalInstances() {
+        return this.StaticInstances + this.OpaqueInstances + this.AlphaInstances + this.AdditiveInstances;
+    }
+}

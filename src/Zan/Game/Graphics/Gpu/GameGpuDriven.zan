@@ -369,7 +369,6 @@ internal static class GameGpuDriven {
 }
 
 #else
-using System;
 
 namespace Zan.Game.Graphics.Gpu;
 

@@ -1,4 +1,3 @@
-using System;
 using Zan.Gui;
 using Zan.Game.Input;
 
@@ -116,4 +115,3 @@ public class GameViewport : CustomWidget {
     }
 }
 
-public delegate void HudRenderFn(Canvas canvas, int width, int height);

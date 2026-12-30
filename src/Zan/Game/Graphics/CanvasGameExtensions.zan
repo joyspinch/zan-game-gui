@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using Zan.Gui;
 using Zan.Game.Animation;
 using Zan.Game.Graphics.Gpu;
 using Zan.Game.Render3D;

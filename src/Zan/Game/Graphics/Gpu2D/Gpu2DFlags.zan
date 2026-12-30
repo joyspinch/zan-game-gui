@@ -1,0 +1,10 @@
+
+namespace Zan.Game.Graphics.Gpu2D;
+
+public static class Gpu2DFlags {
+    public const uint KindMask = 15u;
+    public const uint Cutout = 16u;
+    public const uint FlipX = 32u;
+    public const uint FlipY = 64u;
+    public const uint Unlit = 128u;
+}

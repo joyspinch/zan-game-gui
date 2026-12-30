@@ -1,0 +1,4 @@
+
+namespace Zan.Game.Core;
+
+public delegate void HudRenderFn(Canvas canvas, int width, int height);

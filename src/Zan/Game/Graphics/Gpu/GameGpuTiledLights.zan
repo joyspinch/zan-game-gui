@@ -266,7 +266,6 @@ internal static class GameGpuTiledLights {
 }
 
 #else
-using System;
 
 namespace Zan.Game.Graphics.Gpu;
 

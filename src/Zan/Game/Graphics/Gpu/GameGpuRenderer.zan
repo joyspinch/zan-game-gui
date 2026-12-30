@@ -1803,7 +1803,6 @@ internal static class GameGpuRenderer {
 }
 
 #else
-using System;
 using Zan.Game.Graphics.Gpu.Native;
 
 namespace Zan.Game.Graphics.Gpu;

@@ -1,5 +1,4 @@
 using System;
-using Zan.Gui;
 using Zan.Game.Kit;
 using Zan.Game.Mobile;
 

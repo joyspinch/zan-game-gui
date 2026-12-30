@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Zan.Gui;
 using Zan.Game.Graphics;
 using Zan.Game.Assets;
 
