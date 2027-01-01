@@ -62,7 +62,7 @@ class ProbeHostLoop : IGuiHostLoop {
         }
     }
 
-    public void Render(GuiHost host, Canvas canvas, double alpha) {
+    public void Render(GuiHost host, Canvas? canvas, double alpha) {
         if (!this.started) { this.startBeforeAnyCallback = false; }
         this.renders = this.renders + 1;
     }

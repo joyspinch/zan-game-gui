@@ -1,0 +1,342 @@
+using System;
+using Zan.Gui;
+using Zan.Gui.Native;
+using Zan.Game.Graphics;
+using Zan.Game.Input;
+
+namespace Zan.Game.Core;
+
+// 移动端游戏虚拟摇杆 + 技能按键 HUD 控制器（安全区自适应、DPI 缩放、自动在移动端显现）。
+public class VirtualPad {
+    public bool Enabled = true;
+    public bool AutoShowOnMobile = true;
+    public bool ForceVisible = false;
+    public bool FloatingStick = true;
+    public int StickRadiusDp = 56;
+    public int KnobRadiusDp = 24;
+    public int ButtonRadiusDp = 28;
+    public double DeadZone = 0.14;
+
+    private bool stickActive = false;
+    private int stickPointerId = -1;
+    private int stickCenterX = 0;
+    private int stickCenterY = 0;
+    private int stickKnobX = 0;
+    private int stickKnobY = 0;
+    private double stickAxisX = 0.0;
+    private double stickAxisY = 0.0;
+
+    private int btnCount = 0;
+    private string[] btnLabels = new string[6];
+    private string[] btnActions = new string[6];
+    private int[] btnColors = new int[6];
+    private bool[] btnPressed = new bool[6];
+    private int[] btnPointerIds = new int[6];
+    private int[] btnCx = new int[6];
+    private int[] btnCy = new int[6];
+    private int[] btnRad = new int[6];
+    private double[] btnCooldown = new double[6];
+    private int activeBtnIndex = -1;
+
+    public VirtualPad() {
+        for (int i = 0; i < 6; i = i + 1) {
+            this.btnPointerIds[i] = -1;
+        }
+    }
+
+    public bool IsVisible() {
+        return this.Enabled && (this.ForceVisible || (this.AutoShowOnMobile && PlatformHost.IsMobile()));
+    }
+
+    public double AxisX { get { return this.stickAxisX; } }
+    public double AxisY { get { return this.stickAxisY; } }
+    public bool IsStickActive { get { return this.stickActive; } }
+
+    public int AddButton(string label, string action, int color = unchecked((int)0xCC3B82F6)) {
+        if (this.btnCount >= 6) { return -1; }
+        int idx = this.btnCount;
+        this.btnLabels[idx] = label != null ? label : "";
+        this.btnActions[idx] = action != null ? action : "";
+        this.btnColors[idx] = color;
+        this.btnPressed[idx] = false;
+        this.btnPointerIds[idx] = -1;
+        this.btnCooldown[idx] = 0.0;
+        this.btnCount = this.btnCount + 1;
+        return idx;
+    }
+
+    public void ClearButtons() {
+        this.btnCount = 0;
+        this.activeBtnIndex = -1;
+        for (int i = 0; i < 6; i = i + 1) {
+            this.btnPressed[i] = false;
+            this.btnPointerIds[i] = -1;
+            this.btnCooldown[i] = 0.0;
+        }
+    }
+
+    public void SetButtonCooldown(string action, double ratio) {
+        if (action == null) { return; }
+        double r = ratio < 0.0 ? 0.0 : (ratio > 1.0 ? 1.0 : ratio);
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            if (this.btnActions[i] == action) {
+                this.btnCooldown[i] = r;
+            }
+        }
+    }
+
+    public void AddDefaultActionPreset() {
+        this.ClearButtons();
+        this.AddButton("ATK", "Attack", unchecked((int)0xCCE11D48));
+        this.AddButton("SK1", "Skill1", unchecked((int)0xCC2563EB));
+        this.AddButton("SK2", "Skill2", unchecked((int)0xCC7C3AED));
+        this.AddButton("DASH", "Dash", unchecked((int)0xCC059669));
+    }
+
+    public void Reset(InputMapper? input) {
+        if (this.stickActive) {
+            this.stickActive = false;
+            this.stickPointerId = -1;
+            this.stickAxisX = 0.0;
+            this.stickAxisY = 0.0;
+            if (input != null) { input.SetMoveAxis(0.0, 0.0); }
+        }
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            if (this.btnPressed[i] || this.btnPointerIds[i] >= 0) {
+                this.btnPressed[i] = false;
+                this.btnPointerIds[i] = -1;
+                if (input != null) { input.SetVirtualButton(this.btnActions[i], false); }
+            }
+        }
+        this.activeBtnIndex = -1;
+    }
+
+    private void LayoutControls(int w, int h, int scale, int safeTop, int safeBottom, int safeLeft, int safeRight, out int baseStickX, out int baseStickY, out int stickR) {
+        int s = scale > 0 ? scale : 100;
+        stickR = PixelGrid.Scale(this.StickRadiusDp, s);
+        if (stickR < 28) { stickR = 28; }
+        int margin = PixelGrid.Scale(28, s);
+        baseStickX = safeLeft + margin + stickR;
+        baseStickY = h - safeBottom - margin - stickR;
+        if (baseStickY < safeTop + stickR) { baseStickY = h / 2; }
+
+        int btnR = PixelGrid.Scale(this.ButtonRadiusDp, s);
+        if (btnR < 20) { btnR = 20; }
+        int primaryR = btnR * 115 / 100;
+        int anchorX = w - safeRight - margin - primaryR;
+        int anchorY = h - safeBottom - margin - primaryR;
+        int arcDist = primaryR + btnR + PixelGrid.Scale(14, s);
+
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            if (i == 0) {
+                this.btnCx[i] = anchorX;
+                this.btnCy[i] = anchorY;
+                this.btnRad[i] = primaryR;
+            } else if (i == 1) {
+                this.btnCx[i] = anchorX - arcDist;
+                this.btnCy[i] = anchorY + PixelGrid.Scale(6, s);
+                this.btnRad[i] = btnR;
+            } else if (i == 2) {
+                int diag = (int)((double)arcDist * 0.74);
+                this.btnCx[i] = anchorX - diag;
+                this.btnCy[i] = anchorY - diag;
+                this.btnRad[i] = btnR;
+            } else if (i == 3) {
+                this.btnCx[i] = anchorX + PixelGrid.Scale(6, s);
+                this.btnCy[i] = anchorY - arcDist;
+                this.btnRad[i] = btnR;
+            } else {
+                int extra = i - 4;
+                this.btnCx[i] = anchorX - arcDist - (extra + 1) * (btnR * 2 + PixelGrid.Scale(12, s));
+                this.btnCy[i] = anchorY + PixelGrid.Scale(6, s);
+                this.btnRad[i] = btnR;
+            }
+        }
+    }
+
+    private void UpdateStickVector(int x, int y, int stickR, InputMapper input) {
+        double dx = (double)(x - this.stickCenterX);
+        double dy = (double)(y - this.stickCenterY);
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        double maxR = (double)(stickR > 1 ? stickR : 1);
+        if (dist > maxR) {
+            dx = dx * (maxR / dist);
+            dy = dy * (maxR / dist);
+            dist = maxR;
+        }
+        this.stickKnobX = this.stickCenterX + (int)dx;
+        this.stickKnobY = this.stickCenterY + (int)dy;
+        double norm = dist / maxR;
+        if (norm < this.DeadZone) {
+            this.stickAxisX = 0.0;
+            this.stickAxisY = 0.0;
+        } else {
+            double scaled = (norm - this.DeadZone) / (1.0 - this.DeadZone);
+            if (scaled > 1.0) { scaled = 1.0; }
+            this.stickAxisX = (dx / dist) * scaled;
+            this.stickAxisY = (dy / dist) * scaled;
+        }
+        input.SetMoveAxis(this.stickAxisX, this.stickAxisY);
+    }
+
+    public bool HandlePointerDown(int x, int y, int w, int h, int scale, int safeTop, int safeBottom, int safeLeft, int safeRight, InputMapper input) {
+        return this.HandlePointerDown(0, x, y, w, h, scale, safeTop, safeBottom, safeLeft, safeRight, input);
+    }
+
+    public bool HandlePointerDown(int pointerId, int x, int y, int w, int h, int scale, int safeTop, int safeBottom, int safeLeft, int safeRight, InputMapper input) {
+        if (!this.IsVisible() || w <= 0 || h <= 0) { return false; }
+        int baseX; int baseY; int stickR;
+        this.LayoutControls(w, h, scale, safeTop, safeBottom, safeLeft, safeRight, out baseX, out baseY, out stickR);
+
+        // 先检测右侧技能按钮（扩大 20% 触控宽容半径，支持多指同时按多个技能）
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            int dx = x - this.btnCx[i];
+            int dy = y - this.btnCy[i];
+            int hitR = this.btnRad[i] * 120 / 100;
+            if (dx * dx + dy * dy <= hitR * hitR) {
+                this.activeBtnIndex = i;
+                this.btnPressed[i] = true;
+                this.btnPointerIds[i] = pointerId;
+                input.SetVirtualButton(this.btnActions[i], true);
+                return true;
+            }
+        }
+
+        // 再检测左侧虚拟摇杆区（若摇杆尚未被其他手指占用，支持左半屏下半区任意落点）
+        if (this.stickActive) { return false; }
+        bool hitStick = false;
+        if (this.FloatingStick) {
+            hitStick = x < w * 46 / 100 && y > h * 35 / 100;
+            if (hitStick) {
+                int cx = x;
+                int cy = y;
+                int minX = safeLeft + stickR;
+                int maxX = w / 2 - stickR / 2;
+                int minY = safeTop + stickR;
+                int maxY = h - safeBottom - stickR;
+                if (cx < minX) { cx = minX; }
+                if (cx > maxX) { cx = maxX; }
+                if (cy < minY) { cy = minY; }
+                if (cy > maxY) { cy = maxY; }
+                this.stickCenterX = cx;
+                this.stickCenterY = cy;
+            }
+        } else {
+            int sdx = x - baseX;
+            int sdy = y - baseY;
+            int hitR = stickR * 135 / 100;
+            if (sdx * sdx + sdy * sdy <= hitR * hitR) {
+                hitStick = true;
+                this.stickCenterX = baseX;
+                this.stickCenterY = baseY;
+            }
+        }
+        if (hitStick) {
+            this.stickActive = true;
+            this.stickPointerId = pointerId;
+            this.UpdateStickVector(x, y, stickR, input);
+            return true;
+        }
+        return false;
+    }
+
+    public bool HandlePointerMove(int x, int y, int w, int h, int scale, InputMapper input) {
+        return this.HandlePointerMove(0, x, y, w, h, scale, input);
+    }
+
+    public bool HandlePointerMove(int pointerId, int x, int y, int w, int h, int scale, InputMapper input) {
+        if (!this.IsVisible()) { return false; }
+        if (this.stickActive && this.stickPointerId == pointerId) {
+            int s = scale > 0 ? scale : 100;
+            int stickR = PixelGrid.Scale(this.StickRadiusDp, s);
+            if (stickR < 28) { stickR = 28; }
+            this.UpdateStickVector(x, y, stickR, input);
+            return true;
+        }
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            if (this.btnPointerIds[i] == pointerId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public bool HandlePointerUp(int x, int y, InputMapper input) {
+        return this.HandlePointerUp(0, x, y, input);
+    }
+
+    public bool HandlePointerUp(int pointerId, int x, int y, InputMapper input) {
+        bool consumed = false;
+        if (this.stickActive && this.stickPointerId == pointerId) {
+            this.stickActive = false;
+            this.stickPointerId = -1;
+            this.stickAxisX = 0.0;
+            this.stickAxisY = 0.0;
+            input.SetMoveAxis(0.0, 0.0);
+            consumed = true;
+        }
+        int nextActive = -1;
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            if (this.btnPointerIds[i] == pointerId) {
+                this.btnPressed[i] = false;
+                this.btnPointerIds[i] = -1;
+                input.SetVirtualButton(this.btnActions[i], false);
+                consumed = true;
+            } else if (this.btnPressed[i] && nextActive < 0) {
+                nextActive = i;
+            }
+        }
+        this.activeBtnIndex = nextActive;
+        return consumed;
+    }
+
+    public void Render(Canvas canvas, int w, int h, int scale, int safeTop, int safeBottom, int safeLeft, int safeRight) {
+        if (!this.IsVisible() || canvas == null || w <= 0 || h <= 0) { return; }
+        int s = scale > 0 ? scale : 100;
+        int baseX; int baseY; int stickR;
+        this.LayoutControls(w, h, s, safeTop, safeBottom, safeLeft, safeRight, out baseX, out baseY, out stickR);
+
+        int cx = this.stickActive ? this.stickCenterX : baseX;
+        int cy = this.stickActive ? this.stickCenterY : baseY;
+        int kx = this.stickActive ? this.stickKnobX : baseX;
+        int ky = this.stickActive ? this.stickKnobY : baseY;
+        int knobR = PixelGrid.Scale(this.KnobRadiusDp, s);
+        if (knobR < 14) { knobR = 14; }
+        int borderW = PixelGrid.Scale(2, s);
+        if (borderW < 1) { borderW = 1; }
+
+        int outerFill = this.stickActive ? unchecked((int)0x44FFFFFF) : unchecked((int)0x28FFFFFF);
+        int outerRing = this.stickActive ? unchecked((int)0x99FFFFFF) : unchecked((int)0x66FFFFFF);
+        int knobFill = this.stickActive ? unchecked((int)0xDDFFFFFF) : unchecked((int)0x99FFFFFF);
+        canvas.FillCircle(cx, cy, stickR, outerFill);
+        canvas.DrawCircle(cx, cy, stickR, outerRing, borderW);
+        canvas.FillCircle(kx, ky, knobR, knobFill);
+        canvas.DrawCircle(kx, ky, knobR, unchecked((int)0xCC1E293B), borderW);
+
+        int fontSize = PixelGrid.Scale(12, s);
+        if (fontSize < 11) { fontSize = 11; }
+        for (int i = 0; i < this.btnCount; i = i + 1) {
+            int bx = this.btnCx[i];
+            int by = this.btnCy[i];
+            int br = this.btnRad[i];
+            bool down = this.btnPressed[i];
+            int drawR = down ? (br * 92 / 100) : br;
+            int fillCol = this.btnColors[i];
+            canvas.FillCircle(bx, by, drawR, fillCol);
+            if (down) {
+                canvas.FillCircle(bx, by, drawR, unchecked((int)0x44FFFFFF));
+            }
+            if (this.btnCooldown[i] > 0.01) {
+                int endDeg = (int)(this.btnCooldown[i] * 360.0) - 90;
+                canvas.FillSector(bx, by, 0, drawR, -90, endDeg, unchecked((int)0x88000000));
+            }
+            canvas.DrawCircle(bx, by, drawR, down ? unchecked((int)0xFFFFFFFF) : unchecked((int)0xAAFFFFFF), borderW);
+            string lbl = this.btnLabels[i];
+            if (lbl != "") {
+                int tx = bx - lbl.Length * fontSize / 3;
+                int ty = by - fontSize / 2;
+                canvas.DrawTextBold(tx, ty, lbl, unchecked((int)0xFFFFFFFF), fontSize);
+            }
+        }
+    }
+}

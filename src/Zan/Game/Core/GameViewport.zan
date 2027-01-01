@@ -1,10 +1,11 @@
 using Zan.Gui;
+using Zan.Gui.Native;
 using Zan.Game.Input;
 
 namespace Zan.Game.Core;
 
 // 官方游戏世界视口集成控件（Zan.Gui CustomWidget 实现）。
-// 无缝缝合底层 PaintContext / 3D RHI 渲染与上层高频游戏世界逻辑。
+// 无缝缝合底层 PaintContext / 3D RHI 渲染与上层高频游戏世界逻辑，内置移动端虚拟摇杆/安全区/触控镜头平移适配。
 public class GameViewport : CustomWidget {
     public Scene? activeScene;
     public InputMapper input;
@@ -13,7 +14,18 @@ public class GameViewport : CustomWidget {
     public bool autoDriveClock;
     public bool hostDriven;
     public int PreferredHeight = 480;
+    public VirtualPad? TouchControls;
+    public bool EnableTouchCameraPan = false;
+    public bool EnableTouchPinchZoom = true;
+    public bool AutoSafeAreaHud = true;
     private Canvas? canvas;
+    private bool touchPanning = false;
+    private int panPointerId = -1;
+    private int panLastX = 0;
+    private int panLastY = 0;
+    private int lastWidthPx = 800;
+    private int lastHeightPx = 480;
+    private int lastScale = 100;
 
     public GameViewport(Scene? scene, int dockMode = 5) {
         this.activeScene = scene;
@@ -25,6 +37,8 @@ public class GameViewport : CustomWidget {
         this.canvas = new Canvas(800, 480);
         this.WantsHover = true;
         this.WantsWheel = true;
+        this.WantsMultiTouch = true;
+        this.WantsPinch = true;
         this.WantsTick = true;
         this.Focusable = true;
     }
@@ -43,6 +57,29 @@ public class GameViewport : CustomWidget {
 
     public void SetHudRenderer(HudRenderFn? hudCallback) { this.onRenderHudCallback = hudCallback; }
 
+    public VirtualPad EnableMobileTouchControls(bool addDefaultButtons = true) {
+        VirtualPad? pad = this.TouchControls;
+        if (pad == null) {
+            pad = new VirtualPad();
+            if (addDefaultButtons) { pad.AddDefaultActionPreset(); }
+            this.TouchControls = pad;
+        }
+        return pad;
+    }
+
+    public void GetSafeHudRect(out int x, out int y, out int w, out int h) {
+        int st = 0; int sb = 0; int sl = 0; int sr = 0;
+        if (this.AutoSafeAreaHud) {
+            PlatformHost.GetSafeAreaInsets((nint)0, out st, out sb, out sl, out sr);
+        }
+        x = sl;
+        y = st;
+        w = this.lastWidthPx - sl - sr;
+        h = this.lastHeightPx - st - sb;
+        if (w < 1) { w = 1; }
+        if (h < 1) { h = 1; }
+    }
+
     public void StepLogic() {
         Scene? s = this.activeScene;
         if (s != null) {
@@ -51,20 +88,65 @@ public class GameViewport : CustomWidget {
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.PreferredHeight * scale / 100;
+        return PixelGrid.Scale(this.PreferredHeight, scale);
     }
 
     public override void OnMouseMove(int localX, int localY, int widthPx, int heightPx, bool isDragging, int modifiers) {
+        this.lastWidthPx = widthPx;
+        this.lastHeightPx = heightPx;
+        int s = this.CurrentScale > 0 ? this.CurrentScale : this.lastScale;
+        VirtualPad? pad = this.TouchControls;
+        if (pad != null && isDragging && pad.HandlePointerMove(localX, localY, widthPx, heightPx, s, this.input)) {
+            return;
+        }
+        if (this.touchPanning && isDragging) {
+            int dx = localX - this.panLastX;
+            int dy = localY - this.panLastY;
+            this.panLastX = localX;
+            this.panLastY = localY;
+            Scene? sc = this.activeScene;
+            if (sc != null && (dx != 0 || dy != 0)) {
+                double z = sc.Camera.zoom > 0.01 ? sc.Camera.zoom : 1.0;
+                sc.Camera.x = sc.Camera.x - (double)dx / z;
+                sc.Camera.y = sc.Camera.y - (double)dy / z;
+            }
+            return;
+        }
         this.input.OnMouseMove(localX, localY);
     }
 
     public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
         if (button != 0 && button != 1) { return; }
+        this.lastWidthPx = widthPx;
+        this.lastHeightPx = heightPx;
+        int s = this.CurrentScale > 0 ? this.CurrentScale : this.lastScale;
+        VirtualPad? pad = this.TouchControls;
+        if (button == 0 && pad != null) {
+            int st = 0; int sb = 0; int sl = 0; int sr = 0;
+            if (this.AutoSafeAreaHud) { PlatformHost.GetSafeAreaInsets((nint)0, out st, out sb, out sl, out sr); }
+            if (pad.HandlePointerDown(localX, localY, widthPx, heightPx, s, st, sb, sl, sr, this.input)) {
+                return;
+            }
+        }
+        if (button == 0 && this.EnableTouchCameraPan && PlatformHost.IsMobile()) {
+            this.touchPanning = true;
+            this.panLastX = localX;
+            this.panLastY = localY;
+            return;
+        }
         this.input.OnMouseMove(localX, localY);
         this.input.OnMouseButton(button, true);
     }
 
     public override void OnMouseUp(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
+        VirtualPad? pad = this.TouchControls;
+        if (button == 0 && pad != null && pad.HandlePointerUp(localX, localY, this.input)) {
+            return;
+        }
+        if (this.touchPanning) {
+            this.touchPanning = false;
+            return;
+        }
         this.input.OnMouseMove(localX, localY);
         this.input.OnMouseButton(button, false);
     }
@@ -77,11 +159,93 @@ public class GameViewport : CustomWidget {
         this.input.OnKeyUp(keyCode);
     }
 
+    public override void OnTouchPointer(int pointerId, int phase, int localX, int localY, int widthPx, int heightPx) {
+        this.lastWidthPx = widthPx;
+        this.lastHeightPx = heightPx;
+        int s = this.CurrentScale > 0 ? this.CurrentScale : this.lastScale;
+        if (phase == 3) {
+            this.OnInputFocusLost();
+            return;
+        }
+        VirtualPad? pad = this.TouchControls;
+        if (phase == 0) {
+            if (pad != null) {
+                int st = 0; int sb = 0; int sl = 0; int sr = 0;
+                if (this.AutoSafeAreaHud) { PlatformHost.GetSafeAreaInsets((nint)0, out st, out sb, out sl, out sr); }
+                if (pad.HandlePointerDown(pointerId, localX, localY, widthPx, heightPx, s, st, sb, sl, sr, this.input)) {
+                    return;
+                }
+            }
+            if (this.EnableTouchCameraPan && this.panPointerId < 0) {
+                this.touchPanning = true;
+                this.panPointerId = pointerId;
+                this.panLastX = localX;
+                this.panLastY = localY;
+                return;
+            }
+            this.input.OnMouseMove(localX, localY);
+            this.input.OnMouseButton(0, true);
+            return;
+        }
+        if (phase == 1) {
+            if (pad != null && pad.HandlePointerMove(pointerId, localX, localY, widthPx, heightPx, s, this.input)) {
+                return;
+            }
+            if (this.touchPanning && this.panPointerId == pointerId) {
+                int dx = localX - this.panLastX;
+                int dy = localY - this.panLastY;
+                this.panLastX = localX;
+                this.panLastY = localY;
+                Scene? sc = this.activeScene;
+                if (sc != null && (dx != 0 || dy != 0)) {
+                    double z = sc.Camera.zoom > 0.01 ? sc.Camera.zoom : 1.0;
+                    sc.Camera.x = sc.Camera.x - (double)dx / z;
+                    sc.Camera.y = sc.Camera.y - (double)dy / z;
+                }
+                return;
+            }
+            this.input.OnMouseMove(localX, localY);
+            return;
+        }
+        if (phase == 2) {
+            if (pad != null && pad.HandlePointerUp(pointerId, localX, localY, this.input)) {
+                return;
+            }
+            if (this.touchPanning && this.panPointerId == pointerId) {
+                this.touchPanning = false;
+                this.panPointerId = -1;
+                return;
+            }
+            this.input.OnMouseMove(localX, localY);
+            this.input.OnMouseButton(0, false);
+        }
+    }
+
+    public override void OnPinchZoom(double scaleFactor, int centerLocalX, int centerLocalY, int widthPx, int heightPx) {
+        if (scaleFactor <= 0.0) { return; }
+        this.touchPanning = false;
+        this.panPointerId = -1;
+        this.input.OnPinchZoom(scaleFactor - 1.0);
+        if (this.EnableTouchPinchZoom) {
+            Scene? sc = this.activeScene;
+            if (sc != null) {
+                double nextZoom = sc.Camera.zoom * scaleFactor;
+                if (nextZoom < 0.25) { nextZoom = 0.25; }
+                if (nextZoom > 4.0) { nextZoom = 4.0; }
+                sc.Camera.Zoom = nextZoom;
+            }
+        }
+    }
+
     public override void OnBlur() {
         this.OnInputFocusLost();
     }
 
     public void OnInputFocusLost() {
+        this.touchPanning = false;
+        this.panPointerId = -1;
+        VirtualPad? pad = this.TouchControls;
+        if (pad != null) { pad.Reset(this.input); }
         this.input.ReleaseAll();
     }
 
@@ -95,6 +259,9 @@ public class GameViewport : CustomWidget {
 
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         if (w <= 0 || h <= 0) { return; }
+        this.lastWidthPx = w;
+        this.lastHeightPx = h;
+        this.lastScale = scale > 0 ? scale : 100;
         ctx.SetClip(x, y, w, h);
         this.canvas!.BindFrame(ctx, x, y, w, h);
         Scene? s = this.activeScene;
@@ -110,8 +277,13 @@ public class GameViewport : CustomWidget {
         if (hudCb != null) {
             hudCb(this.canvas, w, h);
         }
+        VirtualPad? pad = this.TouchControls;
+        if (pad != null && pad.IsVisible()) {
+            int st = 0; int sb = 0; int sl = 0; int sr = 0;
+            if (this.AutoSafeAreaHud) { PlatformHost.GetSafeAreaInsets((nint)0, out st, out sb, out sl, out sr); }
+            pad.Render(this.canvas, w, h, this.lastScale, st, sb, sl, sr);
+        }
         this.canvas!.UnbindFrame();
         ctx.ResetClip();
     }
 }
-

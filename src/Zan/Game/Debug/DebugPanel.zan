@@ -15,19 +15,24 @@ public class DebugPanel : CustomWidget {
 
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         if (this.lines.Count == 0 || w <= 0 || h <= 0) { return; }
-        int panelW = 340;
-        if (panelW > w - 16) { panelW = w - 16; }
-        int lineH = 20;
-        int panelH = this.lines.Count * lineH + 16;
-        if (panelH > h - 16) { panelH = h - 16; }
-        int px = x + 8;
-        int py = y + 8;
-        ctx.FillRoundRect(px, py, panelW, panelH, 6, unchecked((int)0xCC12161E));
-        ctx.BorderRoundRect(px, py, panelW, panelH, 6, theme.SurfaceBorder);
+        int s = scale > 0 ? scale : 100;
+        int pad = PixelGrid.Scale(8, s);
+        int textPad = PixelGrid.Scale(10, s);
+        int panelW = PixelGrid.Scale(340, s);
+        if (panelW > w - pad * 2) { panelW = w - pad * 2; }
+        int lineH = PixelGrid.Scale(20, s);
+        int panelH = this.lines.Count * lineH + pad * 2;
+        if (panelH > h - pad * 2) { panelH = h - pad * 2; }
+        int px = x + pad;
+        int py = y + pad;
+        int rad = PixelGrid.Scale(6, s);
+        int fs = theme.ScaleFontPx(12, s);
+        ctx.FillRoundRect(px, py, panelW, panelH, rad, unchecked((int)0xCC12161E));
+        ctx.BorderRoundRect(px, py, panelW, panelH, rad, theme.SurfaceBorder);
         for (int i = 0; i < this.lines.Count; i = i + 1) {
-            int ly = py + 8 + i * lineH;
+            int ly = py + pad + i * lineH;
             if (ly + lineH > py + panelH) { break; }
-            ctx.DrawText(px + 10, ly, panelW - 20, lineH, this.lines[i], unchecked((int)0xFFE6EDF3), 12, false, false);
+            ctx.DrawText(px + textPad, ly, panelW - textPad * 2, lineH, this.lines[i], unchecked((int)0xFFE6EDF3), fs, false, false);
         }
     }
 

@@ -108,55 +108,73 @@ public class SettingsOverlay : CustomWidget {
 
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         if (!this.open || w <= 0 || h <= 0) { return; }
+        int s = scale > 0 ? scale : 100;
         SettingsModel? m = this.model;
         int rowCount = m != null ? m.Count() : 0;
-        int cardW = 420;
-        if (cardW > w - 32) { cardW = w - 32; }
-        int cardH = 100 + rowCount * 40;
+        int padX = PixelGrid.Scale(18, s);
+        int padY = PixelGrid.Scale(14, s);
+        int rowStep = PixelGrid.Scale(40, s);
+        int cardW = PixelGrid.Scale(420, s);
+        int outerMargin = PixelGrid.Scale(32, s);
+        if (cardW > w - outerMargin) { cardW = w - outerMargin; }
+        int cardH = PixelGrid.Scale(100, s) + rowCount * rowStep;
         int cx = x + (w - cardW) / 2;
         int cy = y + (h - cardH) / 2;
+        int cardRad = PixelGrid.Scale(10, s);
+        int btnRad = PixelGrid.Scale(6, s);
+        int btnGap = PixelGrid.Scale(6, s);
+        int btnH = PixelGrid.Scale(28, s);
+        int minBtnW = PixelGrid.Scale(48, s);
+        int labelW = PixelGrid.Scale(130, s);
+        int titleFs = theme.ScaleFontPx(16, s);
+        int bodyFs = theme.ScaleFontPx(13, s);
+        int btnFs = theme.ScaleFontPx(12, s);
 
         ctx.FillRect(x, y, w, h, unchecked((int)0x88000000));
-        ctx.FillRoundRect(cx, cy, cardW, cardH, 10, theme.Surface);
-        ctx.BorderRoundRect(cx, cy, cardW, cardH, 10, theme.SurfaceBorder);
-        ctx.DrawText(cx + 18, cy + 14, cardW - 36, 26, this.titleText, theme.Text, 16, true, false);
+        ctx.FillRoundRect(cx, cy, cardW, cardH, cardRad, theme.Surface);
+        ctx.BorderRoundRect(cx, cy, cardW, cardH, cardRad, theme.SurfaceBorder);
+        ctx.DrawText(cx + padX, cy + padY, cardW - padX * 2, PixelGrid.Scale(26, s), this.titleText, theme.Text, titleFs, true, false);
 
         int btnIdx = 0;
-        int curY = cy + 48;
+        int curY = cy + PixelGrid.Scale(48, s);
+        int btnStartX = cx + PixelGrid.Scale(154, s);
+        int availW = cardW - PixelGrid.Scale(172, s);
+        int rowPadY = PixelGrid.Scale(4, s);
+        int labelH = PixelGrid.Scale(24, s);
+        int btnTextH = PixelGrid.Scale(20, s);
         if (m != null) {
             for (int r = 0; r < rowCount; r = r + 1) {
                 SettingRow row = m.RowAt(r);
                 if (row == null || row.ChoiceCount() == 0) { continue; }
-                ctx.DrawText(cx + 18, curY + 4, 130, 24, row.Label, theme.Text, 13, false, false);
-                int bx = cx + 154;
-                int availW = cardW - 172;
-                int bw = availW / row.ChoiceCount() - 6;
-                if (bw < 48) { bw = 48; }
+                ctx.DrawText(cx + padX, curY + rowPadY, labelW, labelH, row.Label, theme.Text, bodyFs, false, false);
+                int bx = btnStartX;
+                int bw = availW / row.ChoiceCount() - btnGap;
+                if (bw < minBtnW) { bw = minBtnW; }
                 for (int c = 0; c < row.ChoiceCount(); c = c + 1) {
                     bool on = row.Current == c;
-                    ctx.FillRoundRect(bx, curY, bw, 28, 6, on ? theme.Accent : theme.Bg);
-                    ctx.BorderRoundRect(bx, curY, bw, 28, 6, on ? theme.Accent : theme.SurfaceBorder);
-                    ctx.DrawText(bx, curY + 4, bw, 20, row.Choices[c], on ? unchecked((int)0xFFFFFFFF) : theme.Text, 12, on, true);
+                    ctx.FillRoundRect(bx, curY, bw, btnH, btnRad, on ? theme.Accent : theme.Bg);
+                    ctx.BorderRoundRect(bx, curY, bw, btnH, btnRad, on ? theme.Accent : theme.SurfaceBorder);
+                    ctx.DrawText(bx, curY + rowPadY, bw, btnTextH, row.Choices[c], on ? unchecked((int)0xFFFFFFFF) : theme.Text, btnFs, on, true);
                     if (btnIdx < this.btnX.Count) {
                         this.btnX[btnIdx] = bx - x;
                         this.btnY[btnIdx] = curY - y;
                         this.btnW[btnIdx] = bw;
-                        this.btnH[btnIdx] = 28;
+                        this.btnH[btnIdx] = btnH;
                     }
                     btnIdx = btnIdx + 1;
-                    bx = bx + bw + 6;
+                    bx = bx + bw + btnGap;
                 }
-                curY = curY + 40;
+                curY = curY + rowStep;
             }
         }
 
-        int cw = 96;
-        int ch = 30;
-        int clx = cx + cardW - cw - 18;
-        int cly = cy + cardH - ch - 14;
-        ctx.FillRoundRect(clx, cly, cw, ch, 6, theme.Bg);
-        ctx.BorderRoundRect(clx, cly, cw, ch, 6, theme.SurfaceBorder);
-        ctx.DrawText(clx, cly + 5, cw, 20, this.closeText, theme.Text, 13, false, true);
+        int cw = PixelGrid.Scale(96, s);
+        int ch = PixelGrid.Scale(30, s);
+        int clx = cx + cardW - cw - padX;
+        int cly = cy + cardH - ch - padY;
+        ctx.FillRoundRect(clx, cly, cw, ch, btnRad, theme.Bg);
+        ctx.BorderRoundRect(clx, cly, cw, ch, btnRad, theme.SurfaceBorder);
+        ctx.DrawText(clx, cly + PixelGrid.Scale(5, s), cw, btnTextH, this.closeText, theme.Text, bodyFs, false, true);
         this.closeX = clx - x;
         this.closeY = cly - y;
         this.closeW = cw;

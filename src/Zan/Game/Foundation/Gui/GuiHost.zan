@@ -40,7 +40,7 @@ internal sealed class GuiHostStageWidget : CustomWidget {
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.host.logicalHeight * scale / 100;
+        return PixelGrid.Scale(this.host.logicalHeight, scale);
     }
 
     public override bool OnTick(long nowMs, int deltaMs) {
